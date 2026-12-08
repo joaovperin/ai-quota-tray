@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Quota Tray</title>
+  <style>
+    :root {
+      --bg: #0c0e18;
+      --surface: #141828;
+      --card: #1a2035;
+      --input: #101423;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #eef2ff;
+      --muted: #93a0c2;
+      --accent: #00e696;
+      --cyan: #38bdf8;
+      --warn: #ffb703;
+      --danger: #ff4d6d;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: #0c0e18; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background:
+        radial-gradient(circle at 90% 5%, rgba(0, 230, 150, 0.12), transparent 40%),
+        radial-gradient(circle at 10% 95%, rgba(56, 189, 248, 0.1), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 20px 24px;
+      line-height: 1.45;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-dot {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #00e696, #38bdf8);
+      display: grid; place-items: center; font-weight: 900; color: #09111d; font-size: 0.92rem;
+    }
+    .brand h1 { font-size: 1.08rem; font-weight: 800; }
+    .brand span { font-size: 0.76rem; color: var(--muted); display: block; }
+    .top-actions { display: flex; gap: 6px; align-items: center; }
+
+    .tabs {
+      display: flex; gap: 6px; background: var(--surface);
+      padding: 4px; border-radius: 10px; border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      flex: 1; background: transparent; border: none; color: var(--muted);
+      padding: 8px 10px; border-radius: 7px; font-weight: 600; font-size: 0.85rem; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--card); color: #fff; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .btn {
+      border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
+      border-radius: 8px; padding: 8px 13px; font-size: 0.83rem; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.14s ease;
+    }
+    .btn:hover:not(:disabled) { background: #232b47; border-color: rgba(255,255,255,0.28); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #00e696, #0ea5e9);
+      border-color: transparent; color: #07131e;
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-sm { padding: 6px 10px; font-size: 0.79rem; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 15px 16px; margin-bottom: 12px;
+    }
+    .provider-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 10px;
+    }
+    .provider-title { font-size: 1rem; font-weight: 800; }
+    .provider-sub { font-size: 0.78rem; color: var(--muted); }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 700; background: rgba(255,255,255,0.08); color: var(--muted);
+    }
+    .badge-ok { background: rgba(0, 230, 150, 0.14); color: var(--accent); }
+    .badge-err { background: rgba(255, 77, 109, 0.16); color: #ff8aa0; }
+
+    .group-block {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-top: 10px;
+    }
+    .group-name { font-size: 0.9rem; font-weight: 700; margin-bottom: 8px; }
+    .bucket { margin-top: 9px; }
+    .bucket:first-of-type { margin-top: 0; }
+    .bucket-row {
+      display: flex; justify-content: space-between; align-items: baseline;
+      font-size: 0.83rem; margin-bottom: 5px;
+    }
+    .bucket-pct { font-weight: 800; font-size: 0.9rem; }
+    .bar-track {
+      height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+    .fill-good { background: linear-gradient(90deg, #00e696, #38bdf8); }
+    .fill-warn { background: linear-gradient(90deg, #ffb703, #fb8500); }
+    .fill-crit { background: linear-gradient(90deg, #ff4d6d, #ff758f); }
+    .bucket-meta {
+      display: flex; justify-content: space-between; font-size: 0.75rem;
+      color: var(--muted); margin-top: 4px;
+    }
+
+    .err-box {
+      background: rgba(255, 77, 109, 0.12); border: 1px solid rgba(255, 77, 109, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 0.82rem; color: #ff9eb0;
+    }
+    .loading-card {
+      display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.88rem;
+    }
+    .spinner {
+      width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.15);
+      border-top-color: var(--accent); border-radius: 50%; animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; background: var(--input); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 0.86rem; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--cyan); }
+    .toggle-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.85rem;
+    }
+    .toggle-row:last-child { border-bottom: none; }
+    .toggle-row small { display: block; color: var(--muted); font-size: 0.75rem; }
+    .toggle-row input[type="checkbox"] {
+      width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+    }
+    .section-title { font-size: 0.88rem; font-weight: 800; margin-bottom: 8px; color: var(--cyan); }
+    .actions-bar { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .toast-bar {
+      position: fixed; bottom: 14px; left: 20px; right: 20px;
+      background: #1d2942; border: 1px solid rgba(0, 230, 150, 0.45);
+      border-radius: 9px; padding: 10px 14px; font-size: 0.83rem;
+      display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .toast-bar.show { display: block; }
+    .future-note {
+      font-size: 0.78rem; color: var(--muted); background: var(--surface);
+      border: 1px dashed var(--border-strong); border-radius: 9px; padding: 10px 12px;
+    }
+
+    /* LOGS */
+    .log-toolbar {
+      display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .log-toolbar select { width: auto; min-width: 130px; padding: 6px 10px; }
+    .log-list {
+      background: var(--input); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px; max-height: 440px; overflow-y: auto;
+      font-family: Consolas, 'Cascadia Code', monospace; font-size: 0.76rem;
+    }
+    .log-row {
+      padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.05);
+      display: grid; grid-template-columns: 145px 52px 1fr; gap: 8px; align-items: baseline;
+    }
+    .log-row:last-child { border-bottom: none; }
+    .log-ts { color: var(--muted); }
+    .log-lvl { font-weight: 700; }
+    .log-lvl.INFO { color: var(--cyan); }
+    .log-lvl.WARN { color: var(--warn); }
+    .log-lvl.ERROR { color: var(--danger); }
+    .log-msg { word-break: break-word; }
+    .log-ev { color: var(--muted); margin-right: 4px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot">AI</div>
+      <div>
+        <h1>AI Quota Tray</h1>
+        <span id="lastUpdateText">Consultando conectores...</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-sm" id="btnMinimizeTray" title="Ocultar na bandeja do Windows">⬇ Bandeja</button>
+      <button class="btn btn-primary btn-sm" id="btnRefresh">↻ Atualizar</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="dashboard">📊 Uso Atual</button>
+    <button class="tab-btn" data-tab="settings">⚙️ Configurações</button>
+    <button class="tab-btn" data-tab="logs">📋 Logs</button>
+  </nav>
+
+  <!-- TAB DASHBOARD -->
+  <section class="panel active" id="panel-dashboard">
+    <div id="globalErrBox" class="err-box" style="display:none;margin-bottom:12px;"></div>
+    <div id="providersContainer">
+      <div class="card loading-card">
+        <div class="spinner"></div>
+        <span>Consultando quota via <code>agy usage --json</code> (leva ~3–8 segundos)...</span>
+      </div>
+    </div>
+    <div class="future-note">
+      <strong>🔌 Arquitetura Multi-Provider:</strong> pronto para adicionar novos conectores
+      (Claude Direct, OpenAI / ChatGPT, Cursor, Copilot) em <code>src/providers/</code> —
+      todos herdam automaticamente o ícone na bandeja, painel, alertas e logs.
+    </div>
+  </section>
+
+  <!-- TAB CONFIGURAÇÕES -->
+  <section class="panel" id="panel-settings">
+    <div class="card">
+      <div class="section-title">⏱️ Frequência de Consulta</div>
+      <div class="field">
+        <label for="cfgPoll">Consultar quota automaticamente a cada (minutos)</label>
+        <input type="number" id="cfgPoll" min="1" max="240" value="10" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">🔔 Notificações do Windows (Toast)</div>
+      <div class="toggle-row">
+        <div>
+          <strong>Ativar notificações</strong>
+          <small>Chave geral para todos os avisos na central do Windows</small>
+        </div>
+        <input type="checkbox" id="cfgNotifEnabled" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Resumo periódico</strong>
+          <small>Envia uma notificação de tempos em tempos com seu uso atual</small>
+        </div>
+        <input type="checkbox" id="cfgPeriodicEnabled" />
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label for="cfgPeriodicMin">Intervalo do resumo periódico (minutos)</label>
+        <input type="number" id="cfgPeriodicMin" min="1" max="1440" value="60" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Só enviar resumo periódico se o uso mudou</strong>
+          <small>Evita notificações repetidas quando você não usou IA no período</small>
+        </div>
+        <input type="checkbox" id="cfgPeriodicChanged" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Alertas de limite baixo</strong>
+          <small>Avisa imediatamente quando qualquer janela cair abaixo dos limites</small>
+        </div>
+        <input type="checkbox" id="cfgLowAlerts" />
+      </div>
+      <div class="row-2" style="margin-top:10px;">
+        <div class="field">
+          <label for="cfgWarnPct">Aviso amarelo (%)</label>
+          <input type="number" id="cfgWarnPct" min="5" max="95" value="50" />
+        </div>
+        <div class="field">
+          <label for="cfgCritPct">Alerta crítico (%)</label>
+          <input type="number" id="cfgCritPct" min="1" max="90" value="20" />
+        </div>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Avisar quando a quota renovar para 100%</strong>
+          <small>Notifica quando uma janela de 5h ou semanal resetar</small>
+        </div>
+        <input type="checkbox" id="cfgNotifyReset" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Som na notificação</strong>
+          <small>Desmarque para notificações silenciosas</small>
+        </div>
+        <input type="checkbox" id="cfgSound" />
+      </div>
+      <div style="margin-top:10px;">
+        <button class="btn btn-sm" id="btnTestToast">🔔 Testar Notificação Agora</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">🔌 Conectores / Provedores</div>
+      <div id="providerSettingsList"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">🪟 Sistema</div>
+      <div class="toggle-row">
+        <div>
+          <strong>Iniciar automaticamente com o Windows</strong>
+          <small>Cria atalho leve na pasta Inicializar do usuário (abre silencioso na bandeja)</small>
+        </div>
+        <input type="checkbox" id="cfgAutostart" />
+      </div>
+      <div class="actions-bar">
+        <button class="btn btn-sm" id="btnOpenConfigDir">📂 Pasta AppData</button>
+        <button class="btn btn-primary" id="btnSaveConfig">💾 Salvar Configurações</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB LOGS -->
+  <section class="panel" id="panel-logs">
+    <div class="log-toolbar">
+      <select id="logFilter">
+        <option value="ALL">Todos os níveis</option>
+        <option value="ERROR">Apenas Erros</option>
+        <option value="WARN">Avisos</option>
+        <option value="INFO">Info</option>
+      </select>
+      <button class="btn btn-sm" id="btnRefreshLogs">↻ Atualizar</button>
+      <button class="btn btn-sm" id="btnOpenLogsDir">📂 Pasta de Logs</button>
+      <button class="btn btn-sm" id="btnClearLogs" style="margin-left:auto;">🗑️ Limpar</button>
+    </div>
+    <div class="log-list" id="logList">Carregando logs...</div>
+  </section>
+
+  <div class="toast-bar" id="toastBar"></div>
+
+  <script>
+    let currentState = null;
+    let cachedLogs = [];
+
+    function esc(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastBar');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    async function api(url, method = 'GET', body = null) {
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          body: body ? JSON.stringify(body) : undefined
+        });
+        return await res.json();
+      } catch (err) {
+        const box = document.getElementById('globalErrBox');
+        box.textContent = 'Erro de comunicação interna: ' + err.message;
+        box.style.display = 'block';
+        return { ok: false, error: err.message };
+      }
+    }
+
+    function barClass(pct) {
+      if (pct >= 60) return 'fill-good';
+      if (pct >= 25) return 'fill-warn';
+      return 'fill-crit';
+    }
+
+    function renderDashboard() {
+      const wrap = document.getElementById('providersContainer');
+      const snaps = currentState.snapshots || [];
+
+      if (snaps.length === 0) {
+        document.getElementById('lastUpdateText').textContent = 'Consultando quota inicial...';
+        wrap.innerHTML = `
+          <div class="card loading-card">
+            <div class="spinner"></div>
+            <span>Consultando quota via <code>agy usage --json</code> (leva ~3–8 segundos)...</span>
+          </div>
+        `;
+        return;
+      }
+
+      const firstTime = snaps[0]?.fetchedAtLocal || '—';
+      document.getElementById('lastUpdateText').textContent =
+        `Atualizado às ${firstTime}${currentState.isFetching ? ' (atualizando...)' : ''} • X minimiza pra bandeja`;
+
+      wrap.innerHTML = snaps.map(s => {
+        const statusBadge = !s.enabled
+          ? '<span class="badge">Desativado</span>'
+          : s.ok
+            ? '<span class="badge badge-ok">Online</span>'
+            : '<span class="badge badge-err">Erro</span>';
+
+        const webBtn = s.settingsUrl
+          ? `<button class="btn btn-sm" onclick="openUrl('${esc(s.settingsUrl)}')">🌐 Web</button>`
+          : '';
+
+        let bodyHtml = '';
+        if (!s.enabled) {
+          bodyHtml = '<p class="provider-sub">Conector desativado nas Configurações.</p>';
+        } else if (!s.ok) {
+          bodyHtml = `<div class="err-box">${esc(s.error || 'Erro desconhecido ao consultar quota.')}</div>`;
+        } else {
+          bodyHtml = (s.groups || []).map(g => `
+            <div class="group-block">
+              <div class="group-name">${esc(g.name)}</div>
+              ${(g.buckets || []).map(b => `
+                <div class="bucket">
+                  <div class="bucket-row">
+                    <span>${esc(b.name)}</span>
+                    <span class="bucket-pct">${b.remainingPercent}% restante</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill ${barClass(b.remainingPercent)}" style="width:${b.remainingPercent}%"></div>
+                  </div>
+                  <div class="bucket-meta">
+                    <span>Usado: ${b.usedPercent}%</span>
+                    <span>Renova ${esc(b.resetHuman)}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `).join('');
+        }
+
+        return `
+          <div class="card">
+            <div class="provider-head">
+              <div>
+                <div class="provider-title">${esc(s.providerName)}</div>
+                <div class="provider-sub">${esc(s.providerDescription)}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${statusBadge}
+                ${webBtn}
+              </div>
+            </div>
+            ${bodyHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSettings() {
+      const cfg = currentState.config;
+      document.getElementById('cfgPoll').value = cfg.pollIntervalMinutes;
+      document.getElementById('cfgNotifEnabled').checked = cfg.notificationsEnabled;
+      document.getElementById('cfgPeriodicEnabled').checked = cfg.periodicNotifyEnabled;
+      document.getElementById('cfgPeriodicMin').value = cfg.periodicNotifyMinutes;
+      document.getElementById('cfgPeriodicChanged').checked = cfg.periodicOnlyIfChanged;
+      document.getElementById('cfgLowAlerts').checked = cfg.lowQuotaAlertsEnabled;
+      document.getElementById('cfgWarnPct').value = cfg.warnThresholdPercent;
+      document.getElementById('cfgCritPct').value = cfg.criticalThresholdPercent;
+      document.getElementById('cfgNotifyReset').checked = cfg.notifyOnReset;
+      document.getElementById('cfgSound').checked = cfg.notifySound;
+      document.getElementById('cfgAutostart').checked = currentState.autostartEnabled;
+
+      const list = document.getElementById('providerSettingsList');
+      list.innerHTML = (currentState.registeredProviders || []).map(p => {
+        const pcfg = (cfg.providers && cfg.providers[p.id]) || { enabled: true, cliPath: '' };
+        return `
+          <div style="padding:8px 0;border-bottom:1px solid var(--border);">
+            <div class="toggle-row" style="border-bottom:none;padding:0;">
+              <div>
+                <strong>${esc(p.displayName)}</strong>
+                <small>${esc(p.description)}</small>
+              </div>
+              <input type="checkbox" data-prov-enabled="${esc(p.id)}" ${pcfg.enabled ? 'checked' : ''} />
+            </div>
+            ${p.supportsCliPath ? `
+              <div class="field" style="margin-top:8px;margin-bottom:0;">
+                <label>Caminho customizado do CLI (opcional — vazio detecta automaticamente)</label>
+                <input type="text" data-prov-cli="${esc(p.id)}" value="${esc(pcfg.cliPath || '')}" placeholder="Automático (agy.exe)" />
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadLogs() {
+      const data = await api('/api/logs?limit=200');
+      if (data && data.ok) {
+        cachedLogs = data.logs || [];
+        renderLogs();
+      }
+    }
+
+    function renderLogs() {
+      const filter = document.getElementById('logFilter').value;
+      const filtered = filter === 'ALL' ? cachedLogs : cachedLogs.filter(l => l.level === filter);
+      const wrap = document.getElementById('logList');
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div style="padding:16px;color:var(--muted);text-align:center;">Nenhum log para este filtro.</div>';
+        return;
+      }
+      wrap.innerHTML = filtered.map(l => `
+        <div class="log-row">
+          <span class="log-ts">${esc(l.timestamp)}</span>
+          <span class="log-lvl ${esc(l.level)}">${esc(l.level)}</span>
+          <div class="log-msg"><span class="log-ev">[${esc(l.event)}]</span> ${esc(l.message)}</div>
+        </div>
+      `).join('');
+    }
+
+    async function loadState() {
+      const data = await api('/api/state');
+      if (data && data.ok) {
+        document.getElementById('globalErrBox').style.display = 'none';
+        currentState = data;
+        renderDashboard();
+        renderSettings();
+      }
+    }
+
+    async function openUrl(url) {
+      await api('/api/open-url', 'POST', { url });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${btn.dataset.tab}`));
+        if (btn.dataset.tab === 'logs') loadLogs();
+      });
+    });
+
+    document.getElementById('btnMinimizeTray').addEventListener('click', () => {
+      api('/api/hide', 'POST');
+    });
+
+    document.getElementById('btnRefresh').addEventListener('click', async () => {
+      const btn = document.getElementById('btnRefresh');
+      btn.disabled = true;
+      btn.textContent = '↻ Atualizando...';
+      try {
+        const data = await api('/api/refresh', 'POST');
+        if (data && data.ok) {
+          currentState = data;
+          renderDashboard();
+          showToast('✓ Quota atualizada!');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '↻ Atualizar';
+      }
+    });
+
+    document.getElementById('btnTestToast').addEventListener('click', async () => {
+      const res = await api('/api/test-toast', 'POST');
+      if (res && res.ok) {
+        showToast('🔔 Notificação de teste enviada pro Windows!');
+      } else {
+        showToast('⚠️ Falha ao enviar notificação (veja aba Logs).');
+      }
+    });
+
+    document.getElementById('btnOpenConfigDir').addEventListener('click', () => api('/api/open-config-dir', 'POST'));
+    document.getElementById('btnOpenLogsDir').addEventListener('click', () => api('/api/open-logs-dir', 'POST'));
+    document.getElementById('btnRefreshLogs').addEventListener('click', loadLogs);
+    document.getElementById('logFilter').addEventListener('change', renderLogs);
+    document.getElementById('btnClearLogs').addEventListener('click', async () => {
+      const data = await api('/api/logs/clear', 'POST');
+      if (data && data.ok) {
+        cachedLogs = data.logs || [];
+        renderLogs();
+        showToast('Logs limpos');
+      }
+    });
+
+    document.getElementById('btnSaveConfig').addEventListener('click', async () => {
+      const providers = {};
+      (currentState.registeredProviders || []).forEach(p => {
+        const en = document.querySelector(`[data-prov-enabled="${p.id}"]`)?.checked ?? true;
+        const cli = document.querySelector(`[data-prov-cli="${p.id}"]`)?.value?.trim() || '';
+        const prevExtra = (currentState.config.providers?.[p.id]?.extra) || {};
+        providers[p.id] = { enabled: en, cliPath: cli, extra: prevExtra };
+      });
+
+      const payload = {
+        pollIntervalMinutes: Math.max(1, Number(document.getElementById('cfgPoll').value) || 10),
+        notificationsEnabled: document.getElementById('cfgNotifEnabled').checked,
+        periodicNotifyEnabled: document.getElementById('cfgPeriodicEnabled').checked,
+        periodicNotifyMinutes: Math.max(1, Number(document.getElementById('cfgPeriodicMin').value) || 60),
+        periodicOnlyIfChanged: document.getElementById('cfgPeriodicChanged').checked,
+        lowQuotaAlertsEnabled: document.getElementById('cfgLowAlerts').checked,
+        warnThresholdPercent: Math.min(95, Math.max(5, Number(document.getElementById('cfgWarnPct').value) || 50)),
+        criticalThresholdPercent: Math.min(90, Math.max(1, Number(document.getElementById('cfgCritPct').value) || 20)),
+        notifyOnReset: document.getElementById('cfgNotifyReset').checked,
+        notifySound: document.getElementById('cfgSound').checked,
+        startWithWindows: document.getElementById('cfgAutostart').checked,
+        providers
+      };
+
+      const res = await api('/api/config', 'POST', payload);
+      if (res && res.ok) {
+        currentState = res;
+        renderDashboard();
+        renderSettings();
+        showToast('✓ Configurações salvas e aplicadas!');
+      } else {
+        showToast('Erro ao salvar: ' + (res?.error || 'veja a aba Logs'));
+      }
+    });
+
+    window.__refreshFromNative = () => {
+      loadState();
+      if (document.getElementById('panel-logs').classList.contains('active')) {
+        loadLogs();
+      }
+    };
+
+    loadState();
+  </script>
+</body>
+</html>

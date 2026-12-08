@@ -1,0 +1,29 @@
+[package]
+name = "ai-quota-tray"
+version = "1.0.0"
+edition = "2021"
+description = "Monitor leve de quota de IA na bandeja do Windows com arquitetura extensível de conectores"
+
+[[bin]]
+name = "ai-quota-tray"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+tray-icon = "0.28"
+winrt-notification = "0.5"
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

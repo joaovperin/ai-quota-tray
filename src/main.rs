@@ -1,0 +1,766 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod autostart;
+mod config;
+mod logger;
+mod notifier;
+mod providers;
+mod single_instance;
+mod tray_icon_gen;
+
+use chrono::{Local, Utc};
+use config::AppConfig;
+use http::{Response, StatusCode};
+use logger::Logger;
+use notifier::{send_toast, NotificationTracker};
+use providers::{ProviderConfig, ProviderRegistry, ProviderSnapshot};
+use serde_json::{json, Value};
+use single_instance::SingleInstanceGuard;
+use std::os::windows::process::CommandExt;
+use std::process::Command;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, StartCause, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    window::{Icon as WinIcon, Theme, WindowBuilder},
+};
+use tray_icon::{
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    Icon as TrayIconImage, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
+};
+use wry::{WebContext, WebViewBuilder};
+
+const INDEX_HTML: &str = include_str!("../ui/index.html");
+const WINDOW_TITLE: &str = "AI Quota Tray";
+const SINGLE_INSTANCE_MUTEX: &str = "Local\\AIQuotaTraySingleInstance_v1";
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+const ID_OPEN_PANEL: &str = "open_panel";
+const ID_REFRESH_NOW: &str = "refresh_now";
+const ID_TOGGLE_NOTIF: &str = "toggle_notif";
+const ID_TEST_TOAST: &str = "test_toast";
+const ID_TOGGLE_AUTOSTART: &str = "toggle_autostart";
+const ID_OPEN_WEB: &str = "open_web";
+const ID_OPEN_LOGS: &str = "open_logs";
+const ID_QUIT: &str = "quit";
+
+#[derive(Debug, Clone)]
+enum UserEvent {
+    QuotaUpdated,
+    ShowPanel,
+    HidePanel,
+    MenuAction(String),
+    ConfigChanged,
+}
+
+struct SharedState {
+    registry: ProviderRegistry,
+    logger: Arc<Logger>,
+    config: Mutex<AppConfig>,
+    snapshots: Mutex<Vec<ProviderSnapshot>>,
+    is_fetching: Mutex<bool>,
+    tracker: Mutex<NotificationTracker>,
+    wake_signal: (Mutex<u64>, Condvar),
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+impl SharedState {
+    fn trigger_poll_now(&self) {
+        let (lock, cvar) = &self.wake_signal;
+        let mut gen = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *gen = gen.wrapping_add(1);
+        cvar.notify_all();
+    }
+
+    fn fetch_all(&self) -> Vec<ProviderSnapshot> {
+        {
+            let mut fetching = self.is_fetching.lock().unwrap_or_else(|e| e.into_inner());
+            if *fetching {
+                return self.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            }
+            *fetching = true;
+        }
+
+        let cfg = self.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let now_utc = Utc::now().to_rfc3339();
+        let now_local = Local::now().format("%H:%M:%S").to_string();
+
+        let mut snaps = Vec::new();
+        for provider in self.registry.providers() {
+            let pcfg = cfg
+                .providers
+                .get(provider.id())
+                .cloned()
+                .unwrap_or_else(ProviderConfig::default);
+
+            if !pcfg.enabled {
+                snaps.push(ProviderSnapshot {
+                    provider_id: provider.id().to_string(),
+                    provider_name: provider.display_name().to_string(),
+                    provider_description: provider.description().to_string(),
+                    settings_url: provider.settings_url().map(String::from),
+                    enabled: false,
+                    ok: true,
+                    error: None,
+                    fetched_at_iso: now_utc.clone(),
+                    fetched_at_local: now_local.clone(),
+                    groups: vec![],
+                });
+                continue;
+            }
+
+            let t0 = Instant::now();
+            self.logger.info(
+                "PROVIDER_FETCH_START",
+                &format!("Consultando quota em \"{}\"...", provider.display_name()),
+                Some(json!({ "provider": provider.id() })),
+            );
+
+            match provider.fetch(&pcfg) {
+                Ok(groups) => {
+                    let elapsed_ms = t0.elapsed().as_millis();
+                    let summary: Vec<String> = groups
+                        .iter()
+                        .flat_map(|g| {
+                            g.buckets
+                                .iter()
+                                .map(move |b| format!("{} ({}): {}%", g.name, b.window, b.remaining_percent))
+                        })
+                        .collect();
+                    self.logger.info(
+                        "PROVIDER_FETCH_OK",
+                        &format!(
+                            "\"{}\" respondeu em {} ms: {}",
+                            provider.display_name(),
+                            elapsed_ms,
+                            summary.join(" | ")
+                        ),
+                        Some(json!({ "provider": provider.id(), "durationMs": elapsed_ms })),
+                    );
+                    snaps.push(ProviderSnapshot {
+                        provider_id: provider.id().to_string(),
+                        provider_name: provider.display_name().to_string(),
+                        provider_description: provider.description().to_string(),
+                        settings_url: provider.settings_url().map(String::from),
+                        enabled: true,
+                        ok: true,
+                        error: None,
+                        fetched_at_iso: now_utc.clone(),
+                        fetched_at_local: now_local.clone(),
+                        groups,
+                    });
+                }
+                Err(err) => {
+                    let elapsed_ms = t0.elapsed().as_millis();
+                    self.logger.error(
+                        "PROVIDER_FETCH_FAILED",
+                        &format!("Falha ao consultar \"{}\": {}", provider.display_name(), err),
+                        Some(json!({ "provider": provider.id(), "durationMs": elapsed_ms })),
+                    );
+                    snaps.push(ProviderSnapshot {
+                        provider_id: provider.id().to_string(),
+                        provider_name: provider.display_name().to_string(),
+                        provider_description: provider.description().to_string(),
+                        settings_url: provider.settings_url().map(String::from),
+                        enabled: true,
+                        ok: false,
+                        error: Some(err),
+                        fetched_at_iso: now_utc.clone(),
+                        fetched_at_local: now_local.clone(),
+                        groups: vec![],
+                    });
+                }
+            }
+        }
+
+        {
+            let mut guard = self.snapshots.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = snaps.clone();
+        }
+        {
+            let mut fetching = self.is_fetching.lock().unwrap_or_else(|e| e.into_inner());
+            *fetching = false;
+        }
+        {
+            let mut tracker = self.tracker.lock().unwrap_or_else(|e| e.into_inner());
+            tracker.evaluate_and_notify(&self.logger, &cfg, &snaps);
+        }
+
+        let _ = self.proxy.send_event(UserEvent::QuotaUpdated);
+        snaps
+    }
+
+    fn state_json(&self) -> Value {
+        let cfg = self.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let snaps = self.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let fetching = *self.is_fetching.lock().unwrap_or_else(|e| e.into_inner());
+        json!({
+            "ok": true,
+            "isFetching": fetching,
+            "config": cfg,
+            "autostartEnabled": autostart::is_autostart_enabled(),
+            "registeredProviders": self.registry.list_infos(),
+            "snapshots": snaps,
+            "configDir": config::data_dir().to_string_lossy(),
+            "logFile": self.logger.log_file_path().to_string_lossy()
+        })
+    }
+}
+
+fn compute_headline_percent(snaps: &[ProviderSnapshot]) -> Option<u8> {
+    let mut min_short: Option<u8> = None;
+    let mut min_any: Option<u8> = None;
+    for s in snaps {
+        if !s.enabled || !s.ok {
+            continue;
+        }
+        for g in &s.groups {
+            for b in &g.buckets {
+                min_any = Some(min_any.map_or(b.remaining_percent, |m| m.min(b.remaining_percent)));
+                if b.window == "5h" || b.window == "daily" {
+                    min_short =
+                        Some(min_short.map_or(b.remaining_percent, |m| m.min(b.remaining_percent)));
+                }
+            }
+        }
+    }
+    min_short.or(min_any)
+}
+
+fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
+    if snaps.is_empty() {
+        return "AI Quota Tray - Consultando...".into();
+    }
+    let mut lines = vec!["AI Quota Tray".to_string()];
+    for s in snaps {
+        if !s.enabled {
+            continue;
+        }
+        if !s.ok {
+            lines.push(format!("{}: Erro ao consultar", s.provider_name));
+            continue;
+        }
+        for g in &s.groups {
+            let parts: Vec<String> = g
+                .buckets
+                .iter()
+                .map(|b| {
+                    let w = match b.window.as_str() {
+                        "5h" => "5h",
+                        "weekly" => "Sem",
+                        o => o,
+                    };
+                    format!("{} {}%", w, b.remaining_percent)
+                })
+                .collect();
+            if !parts.is_empty() {
+                let short_group = g
+                    .name
+                    .replace(" Models", "")
+                    .replace(" models", "")
+                    .replace("Claude and GPT", "Claude/GPT");
+                lines.push(format!("{}: {}", short_group, parts.join(" | ")));
+            }
+        }
+        lines.push(format!("Atualizado: {}", s.fetched_at_local));
+    }
+    let full = lines.join("\n");
+    full.chars().take(125).collect()
+}
+
+fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
+    let menu = Menu::new();
+
+    if snaps.is_empty() {
+        let _ = menu.append(&MenuItem::new("Consultando quota...", false, None));
+    } else {
+        for s in snaps {
+            if !s.enabled {
+                continue;
+            }
+            let header = format!("── {} ──", s.provider_name);
+            let _ = menu.append(&MenuItem::new(&header, false, None));
+            if !s.ok {
+                let err_msg = s.error.as_deref().unwrap_or("Erro ao consultar");
+                let short_err: String = err_msg.chars().take(65).collect();
+                let _ = menu.append(&MenuItem::new(&format!("⚠ {}", short_err), false, None));
+            } else {
+                for g in &s.groups {
+                    for b in &g.buckets {
+                        let dot = if b.remaining_percent >= 60 {
+                            "🟢"
+                        } else if b.remaining_percent >= 25 {
+                            "🟡"
+                        } else {
+                            "🔴"
+                        };
+                        let label = format!(
+                            "{} {} • {}: {}% ({})",
+                            dot, g.name, b.name, b.remaining_percent, b.reset_human
+                        );
+                        let _ = menu.append(&MenuItem::new(&label, false, None));
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id(
+        ID_OPEN_PANEL,
+        "📊 Abrir Painel e Configurações",
+        true,
+        None,
+    ));
+    let _ = menu.append(&MenuItem::with_id(ID_REFRESH_NOW, "↻ Atualizar Agora", true, None));
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&CheckMenuItem::with_id(
+        ID_TOGGLE_NOTIF,
+        "🔔 Notificações Ativas",
+        true,
+        cfg.notifications_enabled,
+        None,
+    ));
+    let _ = menu.append(&MenuItem::with_id(
+        ID_TEST_TOAST,
+        "📩 Enviar Notificação de Teste",
+        true,
+        None,
+    ));
+    let _ = menu.append(&CheckMenuItem::with_id(
+        ID_TOGGLE_AUTOSTART,
+        "🚀 Iniciar com o Windows",
+        true,
+        autostart::is_autostart_enabled(),
+        None,
+    ));
+    let _ = menu.append(&MenuItem::with_id(
+        ID_OPEN_WEB,
+        "🌐 Abrir Antigravity Settings (Web)",
+        true,
+        None,
+    ));
+    let _ = menu.append(&MenuItem::with_id(
+        ID_OPEN_LOGS,
+        "📋 Abrir Pasta de Logs",
+        true,
+        None,
+    ));
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id(ID_QUIT, "✕ Sair", true, None));
+    menu
+}
+
+fn open_external_url(url: &str) {
+    let _ = Command::new("cmd.exe")
+        .args(["/c", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+fn json_resp(status: u16, val: Value) -> Response<Vec<u8>> {
+    let body = serde_json::to_vec(&val).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
+    Response::builder()
+        .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header("Cache-Control", "no-store")
+        .body(body)
+        .unwrap()
+}
+
+fn update_tray_visuals(tray: &TrayIcon, shared: &SharedState) {
+    let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+
+    let headline = compute_headline_percent(&snaps);
+    let (rgba, w, h) = tray_icon_gen::render_tray_rgba(headline);
+    if let Ok(icon) = TrayIconImage::from_rgba(rgba, w, h) {
+        if let Err(e) = tray.set_icon(Some(icon)) {
+            shared
+                .logger
+                .warn("TRAY_ICON_UPDATE_WARN", &format!("Falha ao atualizar ícone: {}", e), None);
+        }
+    }
+    let _ = tray.set_tooltip(Some(build_tooltip(&snaps)));
+    let menu = build_tray_menu(&cfg, &snaps);
+    tray.set_menu(Some(Box::new(menu)));
+}
+
+fn main() {
+    let logger = Arc::new(Logger::new(config::data_dir().join("logs")));
+    Logger::install_panic_hook(Arc::clone(&logger));
+
+    let start_minimized = std::env::args().any(|a| a == "--minimized");
+
+    // Garante instância única: se já houver uma rodando, foca a janela existente e sai limpo!
+    let _single_instance = match SingleInstanceGuard::acquire(SINGLE_INSTANCE_MUTEX, WINDOW_TITLE) {
+        Some(g) => g,
+        None => {
+            logger.info(
+                "SECOND_INSTANCE_FOCUSED",
+                "Outra instância já estava rodando; janela existente trazida para frente.",
+                None,
+            );
+            return;
+        }
+    };
+
+    logger.info(
+        "APP_STARTED",
+        "AI Quota Tray iniciado.",
+        Some(json!({
+            "pid": std::process::id(),
+            "startMinimized": start_minimized,
+            "dataDir": config::data_dir().to_string_lossy()
+        })),
+    );
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let mut initial_cfg = config::load_config();
+    initial_cfg.start_with_windows = autostart::is_autostart_enabled();
+
+    let shared = Arc::new(SharedState {
+        registry: ProviderRegistry::new(),
+        logger: Arc::clone(&logger),
+        config: Mutex::new(initial_cfg.clone()),
+        snapshots: Mutex::new(Vec::new()),
+        is_fetching: Mutex::new(false),
+        tracker: Mutex::new(NotificationTracker::default()),
+        wake_signal: (Mutex::new(0), Condvar::new()),
+        proxy: proxy.clone(),
+    });
+
+    // Cria a janela e o WebView2 UMA ÚNICA VEZ ANTES do event_loop.run()
+    // (evita tela branca, evita conflito de WebView2 e permite ocultar instantaneamente no X!)
+    let (init_rgba, iw, ih) = tray_icon_gen::render_tray_rgba(None);
+    let mut wb = WindowBuilder::new()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size(LogicalSize::new(590.0, 720.0))
+        .with_min_inner_size(LogicalSize::new(480.0, 540.0))
+        .with_theme(Some(Theme::Dark))
+        .with_visible(!start_minimized);
+
+    if let Ok(win_icon) = WinIcon::from_rgba(init_rgba.clone(), iw, ih) {
+        wb = wb.with_window_icon(Some(win_icon));
+    }
+
+    let window = wb.build(&event_loop).expect("Falha ao criar janela principal");
+
+    // Isola os dados do WebView2 dentro de %APPDATA%\AIQuotaTray\webview2 (não suja a pasta do .exe)
+    let webview_dir = config::data_dir().join("webview2");
+    let _ = std::fs::create_dir_all(&webview_dir);
+    let mut web_context = WebContext::new(Some(webview_dir.clone()));
+
+    let shared_proto = Arc::clone(&shared);
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_asynchronous_custom_protocol("aiquota".into(), move |_id, req, responder| {
+            let method = req.method().as_str().to_uppercase();
+            let path = req.uri().path().to_string();
+            let query = req.uri().query().unwrap_or("").to_string();
+            let body = req.body().clone();
+
+            if !path.starts_with("/api/") {
+                let resp = Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Type", "text/html; charset=utf-8")
+                    .header("Cache-Control", "no-store")
+                    .body(INDEX_HTML.as_bytes().to_vec())
+                    .unwrap();
+                responder.respond(resp);
+                return;
+            }
+
+            let st = Arc::clone(&shared_proto);
+            std::thread::spawn(move || {
+                let resp = match (method.as_str(), path.as_str()) {
+                    ("GET", "/api/state") => json_resp(200, st.state_json()),
+                    ("GET", "/api/logs") => {
+                        let limit = query
+                            .split('&')
+                            .find_map(|kv| kv.strip_prefix("limit="))
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(150);
+                        json_resp(200, json!({ "ok": true, "logs": st.logger.read_recent(limit) }))
+                    }
+                    ("POST", "/api/logs/clear") => {
+                        st.logger.clear();
+                        json_resp(200, json!({ "ok": true, "logs": st.logger.read_recent(150) }))
+                    }
+                    ("POST", "/api/refresh") => {
+                        st.fetch_all();
+                        json_resp(200, st.state_json())
+                    }
+                    ("POST", "/api/hide") => {
+                        let _ = st.proxy.send_event(UserEvent::HidePanel);
+                        json_resp(200, json!({ "ok": true }))
+                    }
+                    ("POST", "/api/test-toast") => {
+                        let cfg = st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        let snaps = st.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        let tip = build_tooltip(&snaps);
+                        let lines: Vec<&str> = tip.lines().skip(1).collect();
+                        let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo na bandeja!");
+                        let l2 = lines.get(1).copied();
+                        match send_toast(&st.logger, "📊 AI Quota Tray (Teste)", l1, l2, cfg.notify_sound) {
+                            Ok(_) => json_resp(200, json!({ "ok": true })),
+                            Err(e) => json_resp(500, json!({ "ok": false, "error": e })),
+                        }
+                    }
+                    ("POST", "/api/open-url") => {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&body) {
+                            if let Some(u) = v.get("url").and_then(|x| x.as_str()) {
+                                open_external_url(u);
+                            }
+                        }
+                        json_resp(200, json!({ "ok": true }))
+                    }
+                    ("POST", "/api/open-config-dir") => {
+                        let _ = Command::new("explorer.exe").arg(config::data_dir()).spawn();
+                        json_resp(200, json!({ "ok": true }))
+                    }
+                    ("POST", "/api/open-logs-dir") => {
+                        let _ = Command::new("explorer.exe").arg(st.logger.log_dir_path()).spawn();
+                        json_resp(200, json!({ "ok": true }))
+                    }
+                    ("POST", "/api/config") => match serde_json::from_slice::<AppConfig>(&body) {
+                        Ok(next_cfg) => {
+                            if let Err(e) = autostart::set_autostart(next_cfg.start_with_windows) {
+                                st.logger.error("AUTOSTART_FAILED", &e, None);
+                                return responder.respond(json_resp(500, json!({ "ok": false, "error": e })));
+                            }
+                            if let Err(e) = config::save_config(&next_cfg) {
+                                st.logger.error("CONFIG_SAVE_FAILED", &e, None);
+                                return responder.respond(json_resp(500, json!({ "ok": false, "error": e })));
+                            }
+                            st.logger.info(
+                                "CONFIG_SAVED",
+                                "Configurações atualizadas pelo usuário.",
+                                Some(json!({
+                                    "pollIntervalMinutes": next_cfg.poll_interval_minutes,
+                                    "notificationsEnabled": next_cfg.notifications_enabled,
+                                    "periodicNotifyMinutes": next_cfg.periodic_notify_minutes,
+                                    "startWithWindows": next_cfg.start_with_windows
+                                })),
+                            );
+                            {
+                                let mut guard = st.config.lock().unwrap_or_else(|e| e.into_inner());
+                                *guard = next_cfg;
+                            }
+                            let _ = st.proxy.send_event(UserEvent::ConfigChanged);
+                            st.trigger_poll_now();
+                            json_resp(200, st.state_json())
+                        }
+                        Err(e) => {
+                            st.logger.error("CONFIG_PARSE_FAILED", &e.to_string(), None);
+                            json_resp(400, json!({ "ok": false, "error": e.to_string() }))
+                        }
+                    },
+                    _ => json_resp(404, json!({ "ok": false, "error": "Rota não encontrada" })),
+                };
+                responder.respond(resp);
+            });
+        })
+        .with_url("http://aiquota.localhost/")
+        .with_background_color((12, 14, 24, 255))
+        .with_devtools(cfg!(debug_assertions))
+        .build(&window)
+        .expect("Falha ao inicializar WebView2");
+
+    logger.info(
+        "WEBVIEW_READY",
+        "Janela principal e WebView2 inicializados.",
+        Some(json!({ "webviewDataDir": webview_dir.to_string_lossy() })),
+    );
+
+    // Encaminha eventos da Tray e do Menu diretamente pro EventLoop
+    let proxy_menu = proxy.clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
+        let _ = proxy_menu.send_event(UserEvent::MenuAction(ev.id.0));
+    })));
+
+    let proxy_tray = proxy.clone();
+    TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = ev
+        {
+            let _ = proxy_tray.send_event(UserEvent::ShowPanel);
+        }
+    }));
+
+    // Thread leve de polling em background
+    let bg_shared = Arc::clone(&shared);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        loop {
+            bg_shared.fetch_all();
+            let mins = bg_shared
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .poll_interval_minutes
+                .max(1);
+            let (lock, cvar) = &bg_shared.wake_signal;
+            let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = cvar.wait_timeout(guard, Duration::from_secs(mins as u64 * 60));
+        }
+    });
+
+    let mut tray: Option<TrayIcon> = None;
+
+    event_loop.run(move |event, _target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+
+        match event {
+            Event::NewEvents(StartCause::Init) => {
+                if tray.is_none() {
+                    let init_icon =
+                        TrayIconImage::from_rgba(init_rgba.clone(), iw, ih).expect("Falha ao criar ícone");
+                    let cfg_now = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let init_menu = build_tray_menu(&cfg_now, &[]);
+                    match TrayIconBuilder::new()
+                        .with_tooltip("AI Quota Tray - Consultando...")
+                        .with_icon(init_icon)
+                        .with_menu(Box::new(init_menu))
+                        .build()
+                    {
+                        Ok(built) => {
+                            shared.logger.info("TRAY_READY", "Ícone criado na bandeja do Windows.", None);
+                            tray = Some(built);
+                        }
+                        Err(e) => {
+                            shared.logger.error(
+                                "TRAY_INIT_FAILED",
+                                &format!("Falha ao registrar ícone na tray: {}", e),
+                                None,
+                            );
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::QuotaUpdated) => {
+                if let Some(ref t) = tray {
+                    update_tray_visuals(t, &shared);
+                }
+                let _ = webview.evaluate_script(
+                    "if(window.__refreshFromNative) window.__refreshFromNative();",
+                );
+            }
+            Event::UserEvent(UserEvent::ConfigChanged) => {
+                if let Some(ref t) = tray {
+                    update_tray_visuals(t, &shared);
+                }
+            }
+            Event::UserEvent(UserEvent::ShowPanel) => {
+                window.set_minimized(false);
+                window.set_visible(true);
+                window.set_focus();
+                let _ = webview.evaluate_script(
+                    "if(window.__refreshFromNative) window.__refreshFromNative();",
+                );
+                shared.logger.info("WINDOW_SHOWN", "Painel exibido pelo usuário.", None);
+            }
+            Event::UserEvent(UserEvent::HidePanel) => {
+                window.set_visible(false);
+                shared.logger.info("WINDOW_HIDDEN", "Painel minimizado para a bandeja.", None);
+            }
+            Event::UserEvent(UserEvent::MenuAction(id)) => match id.as_str() {
+                ID_OPEN_PANEL => {
+                    window.set_minimized(false);
+                    window.set_visible(true);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "if(window.__refreshFromNative) window.__refreshFromNative();",
+                    );
+                }
+                ID_REFRESH_NOW => {
+                    shared.logger.info("MANUAL_REFRESH", "Atualização solicitada pelo menu da tray.", None);
+                    shared.trigger_poll_now();
+                }
+                ID_TOGGLE_NOTIF => {
+                    let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner());
+                    cfg.notifications_enabled = !cfg.notifications_enabled;
+                    let enabled = cfg.notifications_enabled;
+                    let _ = config::save_config(&cfg);
+                    drop(cfg);
+                    shared.logger.info(
+                        "TOGGLE_NOTIF",
+                        &format!("Notificações {}.", if enabled { "ativadas" } else { "desativadas" }),
+                        None,
+                    );
+                    if let Some(ref t) = tray {
+                        update_tray_visuals(t, &shared);
+                    }
+                    let _ = webview.evaluate_script(
+                        "if(window.__refreshFromNative) window.__refreshFromNative();",
+                    );
+                }
+                ID_TEST_TOAST => {
+                    let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let tip = build_tooltip(&snaps);
+                    let lines: Vec<&str> = tip.lines().skip(1).collect();
+                    let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo!");
+                    let l2 = lines.get(1).copied();
+                    let _ = send_toast(&shared.logger, "📊 AI Quota Tray", l1, l2, cfg.notify_sound);
+                }
+                ID_TOGGLE_AUTOSTART => {
+                    let next = !autostart::is_autostart_enabled();
+                    match autostart::set_autostart(next) {
+                        Ok(_) => {
+                            let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner());
+                            cfg.start_with_windows = next;
+                            let _ = config::save_config(&cfg);
+                            drop(cfg);
+                            shared.logger.info(
+                                "TOGGLE_AUTOSTART",
+                                &format!("Iniciar com Windows: {}", next),
+                                None,
+                            );
+                            if let Some(ref t) = tray {
+                                update_tray_visuals(t, &shared);
+                            }
+                            let _ = webview.evaluate_script(
+                                "if(window.__refreshFromNative) window.__refreshFromNative();",
+                            );
+                        }
+                        Err(e) => {
+                            shared.logger.error("AUTOSTART_FAILED", &e, None);
+                        }
+                    }
+                }
+                ID_OPEN_WEB => {
+                    open_external_url(
+                        "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=General",
+                    );
+                }
+                ID_OPEN_LOGS => {
+                    let _ = Command::new("explorer.exe")
+                        .arg(shared.logger.log_dir_path())
+                        .spawn();
+                }
+                ID_QUIT => {
+                    shared.logger.info("APP_EXIT", "AI Quota Tray encerrado pelo usuário.", None);
+                    tray = None;
+                    *control_flow = ControlFlow::Exit;
+                }
+                _ => {}
+            },
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                // Oculta a janela instantaneamente sem destruir o WebView2 (zero travamento!)
+                window.set_visible(false);
+                shared.logger.info("WINDOW_MINIMIZED_TO_TRAY", "Janela oculta para a bandeja (clique no X).", None);
+            }
+            _ => {}
+        }
+    });
+}
