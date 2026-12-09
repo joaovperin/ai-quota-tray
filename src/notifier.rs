@@ -1,26 +1,132 @@
-use crate::config::AppConfig;
+use crate::config::{self, AppConfig};
 use crate::logger::Logger;
 use crate::providers::ProviderSnapshot;
+use crate::tray_icon_gen::render_tray_rgba;
 use serde_json::json;
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use winrt_notification::{Duration as ToastDuration, Sound, Toast};
+use winrt_notification::{Duration as ToastDuration, IconCrop, Sound, Toast};
 
-pub fn send_toast(
-    logger: &Logger,
+pub const APP_AUMID: &str = "AIQuotaTray.App";
+
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// Gera um PNG uncompressed válido (sem dependências extras) a partir de RGBA para o ícone do Toast.
+fn encode_uncompressed_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    (c >> 1) ^ 0xedb8_8320
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+
+    fn adler32(data: &[u8]) -> u32 {
+        let mut s1: u32 = 1;
+        let mut s2: u32 = 0;
+        for &b in data {
+            s1 = (s1 + b as u32) % 65521;
+            s2 = (s2 + s1) % 65521;
+        }
+        (s2 << 16) | s1
+    }
+
+    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc_input = Vec::with_capacity(4 + data.len());
+        crc_input.extend_from_slice(kind);
+        crc_input.extend_from_slice(data);
+        out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+    }
+
+    let stride = (width * 4) as usize;
+    let mut raw = Vec::with_capacity((stride + 1) * height as usize);
+    for y in 0..height as usize {
+        raw.push(0); // filter type None
+        raw.extend_from_slice(&rgba[y * stride..(y + 1) * stride]);
+    }
+
+    // Zlib stream com blocos stored (uncompressed, <= 65535 bytes por bloco)
+    let mut zlib = Vec::with_capacity(raw.len() + 32);
+    zlib.push(0x78);
+    zlib.push(0x01);
+    let mut pos = 0;
+    while pos < raw.len() {
+        let end = (pos + 65535).min(raw.len());
+        let chunk = &raw[pos..end];
+        let is_final = if end == raw.len() { 1u8 } else { 0u8 };
+        zlib.push(is_final);
+        let len = chunk.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(chunk);
+        pos = end;
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut png = Vec::new();
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    push_chunk(&mut png, b"IHDR", &ihdr);
+    push_chunk(&mut png, b"IDAT", &zlib);
+    push_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+/// Garante um arquivo PNG de ícone no AppData para anexar nas notificações Toast.
+fn ensure_toast_icon(percent: Option<u8>) -> Option<PathBuf> {
+    let dir = config::data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let icon_path = dir.join("toast-icon.png");
+    let (rgba, w, h) = render_tray_rgba(percent.or(Some(85)));
+    let png = encode_uncompressed_png(w, h, &rgba);
+    fs::write(&icon_path, png).ok()?;
+    Some(icon_path)
+}
+
+fn show_toast_with_id(
+    app_id: &str,
     title: &str,
     body_line1: &str,
     body_line2: Option<&str>,
     sound_enabled: bool,
+    icon_path: Option<&PathBuf>,
 ) -> Result<(), String> {
-    let mut toast = Toast::new(Toast::POWERSHELL_APP_ID)
-        .title(title)
-        .text1(body_line1)
+    let t = escape_xml(title);
+    let l1 = escape_xml(body_line1);
+    let mut toast = Toast::new(app_id)
+        .title(&t)
+        .text1(&l1)
         .duration(ToastDuration::Short);
+
+    if let Some(p) = icon_path {
+        toast = toast.icon(p, IconCrop::Circular, "AI Quota Tray");
+    }
 
     if let Some(line2) = body_line2 {
         if !line2.trim().is_empty() {
-            toast = toast.text2(line2);
+            let l2 = escape_xml(line2);
+            toast = toast.text2(&l2);
         }
     }
 
@@ -30,7 +136,29 @@ pub fn send_toast(
         toast = toast.sound(None);
     }
 
-    match toast.show() {
+    toast.show().map_err(|e| format!("{:?}", e))
+}
+
+pub fn send_toast(
+    logger: &Logger,
+    title: &str,
+    body_line1: &str,
+    body_line2: Option<&str>,
+    sound_enabled: bool,
+    headline_percent: Option<u8>,
+) -> Result<(), String> {
+    let icon_path = ensure_toast_icon(headline_percent);
+
+    // Usa o AUMID próprio se já existir no Windows, com fallback automático para POWERSHELL_APP_ID
+    // (sem gravar nada no Registro do Windows em runtime -> zero falso-positivo no Defender!).
+    match show_toast_with_id(
+        APP_AUMID,
+        title,
+        body_line1,
+        body_line2,
+        sound_enabled,
+        icon_path.as_ref(),
+    ) {
         Ok(_) => {
             logger.info(
                 "TOAST_SENT",
@@ -39,11 +167,28 @@ pub fn send_toast(
             );
             Ok(())
         }
-        Err(e) => {
-            let msg = format!("Falha ao enviar Toast do Windows: {:?}", e);
-            logger.error("TOAST_FAILED", &msg, Some(json!({ "title": title })));
-            Err(msg)
-        }
+        Err(_) => match show_toast_with_id(
+            Toast::POWERSHELL_APP_ID,
+            title,
+            body_line1,
+            body_line2,
+            sound_enabled,
+            icon_path.as_ref(),
+        ) {
+            Ok(_) => {
+                logger.info(
+                    "TOAST_SENT",
+                    &format!("Notificação enviada: {} — {}", title, body_line1),
+                    body_line2.map(|l| json!({ "line2": l })),
+                );
+                Ok(())
+            }
+            Err(e) => {
+                let msg = format!("Falha ao enviar Toast do Windows: {}", e);
+                logger.error("TOAST_FAILED", &msg, Some(json!({ "title": title })));
+                Err(msg)
+            }
+        },
     }
 }
 
@@ -62,6 +207,7 @@ impl NotificationTracker {
         logger: &Logger,
         cfg: &AppConfig,
         snapshots: &[ProviderSnapshot],
+        headline_percent: Option<u8>,
     ) {
         if !cfg.notifications_enabled {
             return;
@@ -137,6 +283,7 @@ impl NotificationTracker {
                 &line1,
                 line2.as_deref(),
                 cfg.notify_sound,
+                headline_percent,
             );
         }
 
@@ -149,6 +296,7 @@ impl NotificationTracker {
                 &line1,
                 line2.as_deref(),
                 cfg.notify_sound,
+                Some(100),
             );
         }
 
@@ -177,6 +325,7 @@ impl NotificationTracker {
                         &line1,
                         line2.as_deref(),
                         cfg.notify_sound,
+                        headline_percent,
                     );
                     self.last_periodic_signature = current_sig.clone();
                 } else {

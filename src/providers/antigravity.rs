@@ -1,10 +1,7 @@
 use super::{format_reset_time, ProviderConfig, QuotaBucket, QuotaGroup, QuotaProvider};
+use crate::hidden_exec::run_hidden_with_inherited_console;
 use serde::Deserialize;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::Command;
-
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub struct AntigravityProvider;
 
@@ -148,24 +145,15 @@ impl QuotaProvider for AntigravityProvider {
 
     fn fetch(&self, cfg: &ProviderConfig) -> Result<Vec<QuotaGroup>, String> {
         let bin = Self::resolve_agy_binary(cfg);
-        let output = Command::new(&bin)
-            .args(["usage", "--json"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| {
-                format!(
-                    "Falha ao executar `{}`: {}. Verifique se o Antigravity CLI (`agy`) está instalado.",
-                    bin, e
-                )
-            })?;
+        let output = run_hidden_with_inherited_console(&bin, &["usage", "--json"], 45_000)?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.exit_code != 0 {
+            let stderr = output.stderr.trim();
+            let stdout = output.stdout.trim();
             let detail = if !stderr.is_empty() { stderr } else { stdout };
             return Err(format!(
-                "`agy usage --json` falhou (código {:?}): {}",
-                output.status.code(),
+                "`agy usage --json` falhou (código {}): {}",
+                output.exit_code,
                 if detail.is_empty() {
                     "verifique sua conexão ou login no agy".into()
                 } else {
@@ -174,8 +162,7 @@ impl QuotaProvider for AntigravityProvider {
             ));
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        Self::parse_agy_json(&stdout)
+        Self::parse_agy_json(&output.stdout)
     }
 }
 

@@ -307,9 +307,9 @@
       <div class="toggle-row">
         <div>
           <strong>Iniciar automaticamente com o Windows</strong>
-          <small>Cria atalho leve na pasta Inicializar do usuário (abre silencioso na bandeja)</small>
+          <small id="autostartHint">Para evitar falso-positivo do Windows Defender, arraste um atalho do .exe para a pasta Inicializar (opcionalmente com <code>--minimized</code>).</small>
         </div>
-        <input type="checkbox" id="cfgAutostart" />
+        <button class="btn btn-sm" id="btnOpenStartupDir">📂 Pasta Inicializar</button>
       </div>
       <div class="actions-bar">
         <button class="btn btn-sm" id="btnOpenConfigDir">📂 Pasta AppData</button>
@@ -463,7 +463,12 @@
       document.getElementById('cfgCritPct').value = cfg.criticalThresholdPercent;
       document.getElementById('cfgNotifyReset').checked = cfg.notifyOnReset;
       document.getElementById('cfgSound').checked = cfg.notifySound;
-      document.getElementById('cfgAutostart').checked = currentState.autostartEnabled;
+      const asHint = document.getElementById('autostartHint');
+      if (asHint) {
+        asHint.innerHTML = currentState.autostartEnabled
+          ? '✅ Atalho detectado na pasta Inicializar do Windows.'
+          : 'Arraste um atalho do <code>AI Quota Tray.exe</code> para a pasta Inicializar (opcionalmente adicione <code>--minimized</code> no Destino).';
+      }
 
       const list = document.getElementById('providerSettingsList');
       list.innerHTML = (currentState.registeredProviders || []).map(p => {
@@ -566,6 +571,7 @@
     });
 
     document.getElementById('btnOpenConfigDir').addEventListener('click', () => api('/api/open-config-dir', 'POST'));
+    document.getElementById('btnOpenStartupDir').addEventListener('click', () => api('/api/open-startup-dir', 'POST'));
     document.getElementById('btnOpenLogsDir').addEventListener('click', () => api('/api/open-logs-dir', 'POST'));
     document.getElementById('btnRefreshLogs').addEventListener('click', loadLogs);
     document.getElementById('logFilter').addEventListener('change', renderLogs);
@@ -598,7 +604,7 @@
         criticalThresholdPercent: Math.min(90, Math.max(1, Number(document.getElementById('cfgCritPct').value) || 20)),
         notifyOnReset: document.getElementById('cfgNotifyReset').checked,
         notifySound: document.getElementById('cfgSound').checked,
-        startWithWindows: document.getElementById('cfgAutostart').checked,
+        startWithWindows: Boolean(currentState.autostartEnabled),
         providers
       };
 

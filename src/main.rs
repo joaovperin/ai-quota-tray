@@ -2,6 +2,7 @@
 
 mod autostart;
 mod config;
+mod hidden_exec;
 mod logger;
 mod notifier;
 mod providers;
@@ -184,8 +185,9 @@ impl SharedState {
             *fetching = false;
         }
         {
+            let headline = compute_headline_percent(&snaps);
             let mut tracker = self.tracker.lock().unwrap_or_else(|e| e.into_inner());
-            tracker.evaluate_and_notify(&self.logger, &cfg, &snaps);
+            tracker.evaluate_and_notify(&self.logger, &cfg, &snaps, headline);
         }
 
         let _ = self.proxy.send_event(UserEvent::QuotaUpdated);
@@ -329,11 +331,10 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
         true,
         None,
     ));
-    let _ = menu.append(&CheckMenuItem::with_id(
+    let _ = menu.append(&MenuItem::with_id(
         ID_TOGGLE_AUTOSTART,
-        "🚀 Iniciar com o Windows",
+        "🚀 Pasta Inicializar do Windows",
         true,
-        autostart::is_autostart_enabled(),
         None,
     ));
     let _ = menu.append(&MenuItem::with_id(
@@ -501,15 +502,27 @@ fn main() {
                     ("POST", "/api/test-toast") => {
                         let cfg = st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         let snaps = st.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        let headline = compute_headline_percent(&snaps);
                         let tip = build_tooltip(&snaps);
                         let lines: Vec<&str> = tip.lines().skip(1).collect();
                         let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo na bandeja!");
                         let l2 = lines.get(1).copied();
-                        match send_toast(&st.logger, "📊 AI Quota Tray (Teste)", l1, l2, cfg.notify_sound) {
+                        match send_toast(
+                            &st.logger,
+                            "📊 AI Quota Tray (Teste)",
+                            l1,
+                            l2,
+                            cfg.notify_sound,
+                            headline,
+                        ) {
                             Ok(_) => json_resp(200, json!({ "ok": true })),
                             Err(e) => json_resp(500, json!({ "ok": false, "error": e })),
                         }
                     }
+                    ("POST", "/api/open-startup-dir") => match autostart::open_startup_folder() {
+                        Ok(_) => json_resp(200, json!({ "ok": true })),
+                        Err(e) => json_resp(500, json!({ "ok": false, "error": e })),
+                    },
                     ("POST", "/api/open-url") => {
                         if let Ok(v) = serde_json::from_slice::<Value>(&body) {
                             if let Some(u) = v.get("url").and_then(|x| x.as_str()) {
@@ -528,10 +541,6 @@ fn main() {
                     }
                     ("POST", "/api/config") => match serde_json::from_slice::<AppConfig>(&body) {
                         Ok(next_cfg) => {
-                            if let Err(e) = autostart::set_autostart(next_cfg.start_with_windows) {
-                                st.logger.error("AUTOSTART_FAILED", &e, None);
-                                return responder.respond(json_resp(500, json!({ "ok": false, "error": e })));
-                            }
                             if let Err(e) = config::save_config(&next_cfg) {
                                 st.logger.error("CONFIG_SAVE_FAILED", &e, None);
                                 return responder.respond(json_resp(500, json!({ "ok": false, "error": e })));
@@ -542,8 +551,7 @@ fn main() {
                                 Some(json!({
                                     "pollIntervalMinutes": next_cfg.poll_interval_minutes,
                                     "notificationsEnabled": next_cfg.notifications_enabled,
-                                    "periodicNotifyMinutes": next_cfg.periodic_notify_minutes,
-                                    "startWithWindows": next_cfg.start_with_windows
+                                    "periodicNotifyMinutes": next_cfg.periodic_notify_minutes
                                 })),
                             );
                             {
@@ -704,35 +712,23 @@ fn main() {
                 ID_TEST_TOAST => {
                     let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let headline = compute_headline_percent(&snaps);
                     let tip = build_tooltip(&snaps);
                     let lines: Vec<&str> = tip.lines().skip(1).collect();
                     let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo!");
                     let l2 = lines.get(1).copied();
-                    let _ = send_toast(&shared.logger, "📊 AI Quota Tray", l1, l2, cfg.notify_sound);
+                    let _ = send_toast(
+                        &shared.logger,
+                        "📊 AI Quota Tray",
+                        l1,
+                        l2,
+                        cfg.notify_sound,
+                        headline,
+                    );
                 }
                 ID_TOGGLE_AUTOSTART => {
-                    let next = !autostart::is_autostart_enabled();
-                    match autostart::set_autostart(next) {
-                        Ok(_) => {
-                            let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner());
-                            cfg.start_with_windows = next;
-                            let _ = config::save_config(&cfg);
-                            drop(cfg);
-                            shared.logger.info(
-                                "TOGGLE_AUTOSTART",
-                                &format!("Iniciar com Windows: {}", next),
-                                None,
-                            );
-                            if let Some(ref t) = tray {
-                                update_tray_visuals(t, &shared);
-                            }
-                            let _ = webview.evaluate_script(
-                                "if(window.__refreshFromNative) window.__refreshFromNative();",
-                            );
-                        }
-                        Err(e) => {
-                            shared.logger.error("AUTOSTART_FAILED", &e, None);
-                        }
+                    if let Err(e) = autostart::open_startup_folder() {
+                        shared.logger.error("OPEN_STARTUP_FAILED", &e, None);
                     }
                 }
                 ID_OPEN_WEB => {

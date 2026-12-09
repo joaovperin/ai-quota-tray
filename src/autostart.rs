@@ -1,12 +1,8 @@
 use std::env;
-use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
-
-fn startup_shortcut_path() -> Option<PathBuf> {
+pub fn startup_folder_path() -> Option<PathBuf> {
     let appdata = env::var("APPDATA").ok()?;
     Some(
         PathBuf::from(appdata)
@@ -14,63 +10,28 @@ fn startup_shortcut_path() -> Option<PathBuf> {
             .join("Windows")
             .join("Start Menu")
             .join("Programs")
-            .join("Startup")
-            .join("AI Quota Tray.lnk"),
+            .join("Startup"),
     )
 }
 
 pub fn is_autostart_enabled() -> bool {
-    startup_shortcut_path()
-        .map(|p| p.exists())
+    startup_folder_path()
+        .map(|dir| {
+            dir.join("AI Quota Tray.lnk").exists()
+                || dir.join("AI Quota Tray.exe").exists()
+        })
         .unwrap_or(false)
 }
 
-pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    let lnk = startup_shortcut_path()
+/// Abre a pasta "Inicializar" (Startup) do Windows no Explorer para o usuário
+/// arrastar um atalho manualmente caso queira iniciar com o Windows
+/// (evita scripts ocultos que disparam falso-positivo de persistência no Windows Defender).
+pub fn open_startup_folder() -> Result<(), String> {
+    let dir = startup_folder_path()
         .ok_or_else(|| "Não foi possível localizar a pasta Startup do Windows.".to_string())?;
-
-    if !enabled {
-        if lnk.exists() {
-            fs::remove_file(&lnk)
-                .map_err(|e| format!("Falha ao remover atalho da inicialização: {}", e))?;
-        }
-        return Ok(());
-    }
-
-    let exe = env::current_exe()
-        .map_err(|e| format!("Falha ao obter caminho do executável: {}", e))?;
-    let exe_str = exe.to_string_lossy().replace('\'', "''");
-    let work_dir = exe
-        .parent()
-        .map(|p| p.to_string_lossy().replace('\'', "''"))
-        .unwrap_or_default();
-    let lnk_str = lnk.to_string_lossy().replace('\'', "''");
-
-    let ps = format!(
-        "$ws = New-Object -ComObject WScript.Shell; \
-         $sc = $ws.CreateShortcut('{lnk}'); \
-         $sc.TargetPath = '{exe}'; \
-         $sc.Arguments = '--minimized'; \
-         $sc.WorkingDirectory = '{wd}'; \
-         $sc.IconLocation = '{exe},0'; \
-         $sc.Description = 'AI Quota Tray - Monitor de Quota de IA'; \
-         $sc.Save()",
-        lnk = lnk_str,
-        exe = exe_str,
-        wd = work_dir
-    );
-
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Falha ao criar atalho de inicialização: {}", e))?;
-
-    if !out.status.success() {
-        return Err(format!(
-            "Erro ao configurar inicialização automática: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
+    Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| format!("Falha ao abrir pasta Inicializar: {}", e))?;
     Ok(())
 }
