@@ -1,5 +1,6 @@
 pub mod antigravity;
 
+use crate::hidden_exec::ExecStrategy;
 use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -102,7 +103,7 @@ pub trait QuotaProvider: Send + Sync {
     fn supports_cli_path(&self) -> bool {
         false
     }
-    fn fetch(&self, cfg: &ProviderConfig) -> Result<Vec<QuotaGroup>, String>;
+    fn fetch(&self, cfg: &ProviderConfig, strategy: ExecStrategy) -> Result<Vec<QuotaGroup>, String>;
 }
 
 pub struct ProviderRegistry {

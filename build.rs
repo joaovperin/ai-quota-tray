@@ -109,6 +109,10 @@ fn main() {
         res.set_icon(&ico_path.to_string_lossy());
         res.set("ProductName", "AI Quota Tray");
         res.set("FileDescription", "Monitor leve de quota de IA na bandeja do Windows");
+        res.set("CompanyName", "João Victor Perin");
+        res.set("LegalCopyright", "Copyright (c) 2026 João Victor Perin");
+        res.set("OriginalFilename", "AI Quota Tray.exe");
+        res.set("InternalName", "ai-quota-tray");
         res.compile().expect("failed to compile Windows resource");
     }
 }

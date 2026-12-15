@@ -1,5 +1,5 @@
 use super::{format_reset_time, ProviderConfig, QuotaBucket, QuotaGroup, QuotaProvider};
-use crate::hidden_exec::run_hidden_with_inherited_console;
+use crate::hidden_exec::{run_hidden_command_with_strategy, ExecStrategy};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -143,9 +143,9 @@ impl QuotaProvider for AntigravityProvider {
         true
     }
 
-    fn fetch(&self, cfg: &ProviderConfig) -> Result<Vec<QuotaGroup>, String> {
+    fn fetch(&self, cfg: &ProviderConfig, strategy: ExecStrategy) -> Result<Vec<QuotaGroup>, String> {
         let bin = Self::resolve_agy_binary(cfg);
-        let output = run_hidden_with_inherited_console(&bin, &["usage", "--json"], 45_000)?;
+        let output = run_hidden_command_with_strategy(&bin, &["usage", "--json"], 45_000, strategy)?;
 
         if output.exit_code != 0 {
             let stderr = output.stderr.trim();

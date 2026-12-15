@@ -1,3 +1,4 @@
+use crate::hidden_exec::ExecStrategy;
 use crate::providers::ProviderConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -30,6 +31,8 @@ pub struct AppConfig {
     pub notify_sound: bool,
     #[serde(default)]
     pub start_with_windows: bool,
+    #[serde(default)]
+    pub cli_exec_strategy: ExecStrategy,
     #[serde(default = "default_providers")]
     pub providers: HashMap<String, ProviderConfig>,
 }
@@ -69,6 +72,7 @@ impl Default for AppConfig {
             notify_on_reset: true,
             notify_sound: true,
             start_with_windows: false,
+            cli_exec_strategy: ExecStrategy::default(),
             providers: default_providers(),
         }
     }

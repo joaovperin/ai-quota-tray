@@ -163,6 +163,39 @@
       border: 1px dashed var(--border-strong); border-radius: 9px; padding: 10px 12px;
     }
 
+    /* SELETOR DE ESTRATÉGIA CLI */
+    .strategy-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;
+    }
+    .strategy-btn {
+      text-align: left; background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 10px 11px; color: var(--text); cursor: pointer;
+      transition: all 0.14s ease; display: flex; flex-direction: column; gap: 5px;
+    }
+    .strategy-btn:hover:not(:disabled) {
+      background: #1d243d; border-color: rgba(56, 189, 248, 0.5);
+    }
+    .strategy-btn.active {
+      background: rgba(0, 230, 150, 0.1); border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(0, 230, 150, 0.35);
+    }
+    .strategy-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .strategy-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%;
+    }
+    .strategy-title { font-size: 0.82rem; font-weight: 800; color: var(--text); }
+    .strategy-btn.active .strategy-title { color: var(--accent); }
+    .strategy-desc { font-size: 0.72rem; color: var(--muted); line-height: 1.35; }
+    .strategy-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-top: 10px; flex-wrap: wrap;
+    }
+    .strategy-status {
+      font-size: 0.76rem; color: var(--muted); flex: 1; min-width: 180px;
+    }
+    .strategy-status.ok { color: var(--accent); }
+    .strategy-status.err { color: #ff8aa0; }
+
     /* LOGS */
     .log-toolbar {
       display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap;
@@ -226,6 +259,19 @@
 
   <!-- TAB CONFIGURAÇÕES -->
   <section class="panel" id="panel-settings">
+    <div class="card">
+      <div class="section-title">🖥️ Execução Oculta do CLI (Anti-Flash de Terminal)</div>
+      <div class="provider-sub">
+        Escolha em tempo real qual abordagem Win32 usar ao rodar <code>agy usage --json</code>.
+        Clicar já ativa na hora — use o botão de teste para comparar qual elimina o piscar do terminal.
+      </div>
+      <div class="strategy-grid" id="execStrategyGrid"></div>
+      <div class="strategy-footer">
+        <button class="btn btn-primary btn-sm" id="btnTestExecStrategy">⚡ Testar Modo Selecionado Agora</button>
+        <span class="strategy-status" id="execStrategyStatus">Selecione um modo acima e clique em testar.</span>
+      </div>
+    </div>
+
     <div class="card">
       <div class="section-title">⏱️ Frequência de Consulta</div>
       <div class="field">
@@ -470,6 +516,8 @@
           : 'Arraste um atalho do <code>AI Quota Tray.exe</code> para a pasta Inicializar (opcionalmente adicione <code>--minimized</code> no Destino).';
       }
 
+      renderExecStrategies();
+
       const list = document.getElementById('providerSettingsList');
       list.innerHTML = (currentState.registeredProviders || []).map(p => {
         const pcfg = (cfg.providers && cfg.providers[p.id]) || { enabled: true, cliPath: '' };
@@ -491,6 +539,88 @@
           </div>
         `;
       }).join('');
+    }
+
+    let strategyBusy = false;
+
+    function renderExecStrategies() {
+      const grid = document.getElementById('execStrategyGrid');
+      if (!grid || !currentState) return;
+      const activeId = currentState.config?.cliExecStrategy || 'hidden_desktop';
+      const list = currentState.execStrategies || [];
+      grid.innerHTML = list.map(item => {
+        const isActive = item.id === activeId;
+        return `
+          <button type="button" class="strategy-btn ${isActive ? 'active' : ''}" data-exec-strategy="${esc(item.id)}" ${strategyBusy ? 'disabled' : ''}>
+            <div class="strategy-head">
+              <span class="strategy-title">${esc(item.label)}</span>
+              <span class="badge ${isActive ? 'badge-ok' : ''}">${isActive ? '● Ativo' : esc(item.badge)}</span>
+            </div>
+            <div class="strategy-desc">${esc(item.description)}</div>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-exec-strategy]').forEach(btn => {
+        btn.addEventListener('click', () => selectExecStrategy(btn.dataset.execStrategy, false));
+      });
+    }
+
+    async function selectExecStrategy(strategyId, testNow) {
+      if (strategyBusy) return;
+      strategyBusy = true;
+      const statusEl = document.getElementById('execStrategyStatus');
+      const testBtn = document.getElementById('btnTestExecStrategy');
+      if (testBtn) testBtn.disabled = true;
+      renderExecStrategies();
+
+      if (statusEl) {
+        statusEl.className = 'strategy-status';
+        statusEl.textContent = testNow
+          ? '⏳ Executando agy usage --json com o modo selecionado...'
+          : 'Aplicando modo em runtime...';
+      }
+
+      try {
+        const res = await api('/api/exec-strategy', 'POST', { strategy: strategyId, testNow });
+        if (res && res.ok) {
+          currentState = res;
+          renderDashboard();
+          if (testNow) {
+            const ms = res.testDurationMs ?? 0;
+            const failed = (res.snapshots || []).find(s => s.enabled && !s.ok);
+            if (failed) {
+              if (statusEl) {
+                statusEl.className = 'strategy-status err';
+                statusEl.textContent = `⚠️ ${res.testedStrategy} falhou em ${(ms / 1000).toFixed(1)}s: ${failed.error || 'erro desconhecido'}`;
+              }
+              showToast('⚠️ Teste retornou erro (veja detalhes no card ou Logs).');
+            } else {
+              if (statusEl) {
+                statusEl.className = 'strategy-status ok';
+                statusEl.textContent = `✓ ${res.testedStrategy} concluiu em ${(ms / 1000).toFixed(1)}s!`;
+              }
+              showToast(`✓ Teste OK (${(ms / 1000).toFixed(1)}s) com ${res.testedStrategy}`);
+            }
+          } else {
+            const label = res.testedStrategy || strategyId;
+            if (statusEl) {
+              statusEl.className = 'strategy-status ok';
+              statusEl.textContent = `✓ Modo ativo em runtime: ${label}. Clique em Testar para verificar.`;
+            }
+            showToast(`Modo alterado para ${label}`);
+          }
+        } else {
+          if (statusEl) {
+            statusEl.className = 'strategy-status err';
+            statusEl.textContent = 'Erro: ' + (res?.error || 'falha ao aplicar modo');
+          }
+        }
+      } finally {
+        strategyBusy = false;
+        if (testBtn) testBtn.disabled = false;
+        renderExecStrategies();
+      }
     }
 
     async function loadLogs() {
@@ -561,6 +691,11 @@
       }
     });
 
+    document.getElementById('btnTestExecStrategy').addEventListener('click', () => {
+      const current = currentState?.config?.cliExecStrategy || 'hidden_desktop';
+      selectExecStrategy(current, true);
+    });
+
     document.getElementById('btnTestToast').addEventListener('click', async () => {
       const res = await api('/api/test-toast', 'POST');
       if (res && res.ok) {
@@ -605,6 +740,7 @@
         notifyOnReset: document.getElementById('cfgNotifyReset').checked,
         notifySound: document.getElementById('cfgSound').checked,
         startWithWindows: Boolean(currentState.autostartEnabled),
+        cliExecStrategy: currentState.config?.cliExecStrategy || 'hidden_desktop',
         providers
       };
 

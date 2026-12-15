@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(debug_assertions), not(test)), windows_subsystem = "windows")]
 
 mod autostart;
 mod config;
@@ -11,13 +11,15 @@ mod tray_icon_gen;
 
 use chrono::{Local, Utc};
 use config::AppConfig;
+use hidden_exec::ExecStrategy;
 use http::{Response, StatusCode};
 use logger::Logger;
 use notifier::{send_toast, NotificationTracker};
 use providers::{ProviderConfig, ProviderRegistry, ProviderSnapshot};
 use serde_json::{json, Value};
 use single_instance::SingleInstanceGuard;
-use std::os::windows::process::CommandExt;
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -36,7 +38,6 @@ use wry::{WebContext, WebViewBuilder};
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const WINDOW_TITLE: &str = "AI Quota Tray";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\AIQuotaTraySingleInstance_v1";
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const ID_OPEN_PANEL: &str = "open_panel";
 const ID_REFRESH_NOW: &str = "refresh_now";
@@ -113,13 +114,18 @@ impl SharedState {
             }
 
             let t0 = Instant::now();
+            let strategy = cfg.cli_exec_strategy;
             self.logger.info(
                 "PROVIDER_FETCH_START",
-                &format!("Consultando quota em \"{}\"...", provider.display_name()),
-                Some(json!({ "provider": provider.id() })),
+                &format!(
+                    "Consultando quota em \"{}\" [modo: {}]...",
+                    provider.display_name(),
+                    strategy.display_name()
+                ),
+                Some(json!({ "provider": provider.id(), "execStrategy": strategy.as_str() })),
             );
 
-            match provider.fetch(&pcfg) {
+            match provider.fetch(&pcfg, strategy) {
                 Ok(groups) => {
                     let elapsed_ms = t0.elapsed().as_millis();
                     let summary: Vec<String> = groups
@@ -133,12 +139,17 @@ impl SharedState {
                     self.logger.info(
                         "PROVIDER_FETCH_OK",
                         &format!(
-                            "\"{}\" respondeu em {} ms: {}",
+                            "\"{}\" respondeu em {} ms [{}]: {}",
                             provider.display_name(),
                             elapsed_ms,
+                            strategy.display_name(),
                             summary.join(" | ")
                         ),
-                        Some(json!({ "provider": provider.id(), "durationMs": elapsed_ms })),
+                        Some(json!({
+                            "provider": provider.id(),
+                            "durationMs": elapsed_ms,
+                            "execStrategy": strategy.as_str()
+                        })),
                     );
                     snaps.push(ProviderSnapshot {
                         provider_id: provider.id().to_string(),
@@ -157,8 +168,17 @@ impl SharedState {
                     let elapsed_ms = t0.elapsed().as_millis();
                     self.logger.error(
                         "PROVIDER_FETCH_FAILED",
-                        &format!("Falha ao consultar \"{}\": {}", provider.display_name(), err),
-                        Some(json!({ "provider": provider.id(), "durationMs": elapsed_ms })),
+                        &format!(
+                            "Falha ao consultar \"{}\" [{}]: {}",
+                            provider.display_name(),
+                            strategy.display_name(),
+                            err
+                        ),
+                        Some(json!({
+                            "provider": provider.id(),
+                            "durationMs": elapsed_ms,
+                            "execStrategy": strategy.as_str()
+                        })),
                     );
                     snaps.push(ProviderSnapshot {
                         provider_id: provider.id().to_string(),
@@ -204,6 +224,7 @@ impl SharedState {
             "config": cfg,
             "autostartEnabled": autostart::is_autostart_enabled(),
             "registeredProviders": self.registry.list_infos(),
+            "execStrategies": ExecStrategy::all_infos(),
             "snapshots": snaps,
             "configDir": config::data_dir().to_string_lossy(),
             "logFile": self.logger.log_file_path().to_string_lossy()
@@ -355,10 +376,18 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
 }
 
 fn open_external_url(url: &str) {
-    let _ = Command::new("cmd.exe")
-        .args(["/c", "start", "", url])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    let op: Vec<u16> = OsStr::new("open").encode_wide().chain(std::iter::once(0)).collect();
+    let target: Vec<u16> = OsStr::new(url).encode_wide().chain(std::iter::once(0)).collect();
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        );
+    }
 }
 
 fn json_resp(status: u16, val: Value) -> Response<Vec<u8>> {
@@ -539,6 +568,72 @@ fn main() {
                         let _ = Command::new("explorer.exe").arg(st.logger.log_dir_path()).spawn();
                         json_resp(200, json!({ "ok": true }))
                     }
+                    ("POST", "/api/exec-strategy") => {
+                        match serde_json::from_slice::<Value>(&body) {
+                            Ok(v) => {
+                                let strat_res: Result<ExecStrategy, _> = serde_json::from_value(
+                                    v.get("strategy").cloned().unwrap_or(Value::Null),
+                                );
+                                let test_now = v
+                                    .get("testNow")
+                                    .and_then(|x| x.as_bool())
+                                    .unwrap_or(false);
+                                match strat_res {
+                                    Ok(strategy) => {
+                                        let mut next_cfg =
+                                            st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                        next_cfg.cli_exec_strategy = strategy;
+                                        if let Err(e) = config::save_config(&next_cfg) {
+                                            st.logger.error("CONFIG_SAVE_FAILED", &e, None);
+                                            return responder.respond(json_resp(
+                                                500,
+                                                json!({ "ok": false, "error": e }),
+                                            ));
+                                        }
+                                        {
+                                            let mut guard =
+                                                st.config.lock().unwrap_or_else(|e| e.into_inner());
+                                            *guard = next_cfg;
+                                        }
+                                        st.logger.info(
+                                            "EXEC_STRATEGY_CHANGED",
+                                            &format!(
+                                                "Modo de execução do CLI alterado em runtime para: {}",
+                                                strategy.display_name()
+                                            ),
+                                            Some(json!({
+                                                "execStrategy": strategy.as_str(),
+                                                "testNow": test_now
+                                            })),
+                                        );
+                                        let _ = st.proxy.send_event(UserEvent::ConfigChanged);
+                                        let mut duration_ms: Option<u128> = None;
+                                        if test_now {
+                                            let t0 = Instant::now();
+                                            st.fetch_all();
+                                            duration_ms = Some(t0.elapsed().as_millis());
+                                        }
+                                        let mut state = st.state_json();
+                                        if let Some(obj) = state.as_object_mut() {
+                                            obj.insert(
+                                                "testedStrategy".into(),
+                                                json!(strategy.display_name()),
+                                            );
+                                            if let Some(ms) = duration_ms {
+                                                obj.insert("testDurationMs".into(), json!(ms));
+                                            }
+                                        }
+                                        json_resp(200, state)
+                                    }
+                                    Err(e) => json_resp(
+                                        400,
+                                        json!({ "ok": false, "error": format!("Estratégia inválida: {}", e) }),
+                                    ),
+                                }
+                            }
+                            Err(e) => json_resp(400, json!({ "ok": false, "error": e.to_string() })),
+                        }
+                    }
                     ("POST", "/api/config") => match serde_json::from_slice::<AppConfig>(&body) {
                         Ok(next_cfg) => {
                             if let Err(e) = config::save_config(&next_cfg) {
@@ -551,7 +646,8 @@ fn main() {
                                 Some(json!({
                                     "pollIntervalMinutes": next_cfg.poll_interval_minutes,
                                     "notificationsEnabled": next_cfg.notifications_enabled,
-                                    "periodicNotifyMinutes": next_cfg.periodic_notify_minutes
+                                    "periodicNotifyMinutes": next_cfg.periodic_notify_minutes,
+                                    "cliExecStrategy": next_cfg.cli_exec_strategy.as_str()
                                 })),
                             );
                             {
