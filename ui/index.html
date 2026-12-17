@@ -218,6 +218,165 @@
     .log-lvl.ERROR { color: var(--danger); }
     .log-msg { word-break: break-word; }
     .log-ev { color: var(--muted); margin-right: 4px; }
+
+    /* GRÁFICOS DE USO */
+    .charts-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .seg-group {
+      display: inline-flex; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 9px; padding: 3px; gap: 2px;
+    }
+    .seg-btn {
+      background: transparent; border: none; color: var(--muted);
+      padding: 5px 10px; border-radius: 6px; font-size: 0.76rem; font-weight: 700;
+      cursor: pointer; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: linear-gradient(135deg, rgba(0, 230, 150, 0.2), rgba(56, 189, 248, 0.2));
+      color: #fff; box-shadow: inset 0 0 0 1px rgba(0, 230, 150, 0.35);
+    }
+    .charts-controls-right {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .charts-controls-right select {
+      width: auto; max-width: 210px; padding: 5px 9px; font-size: 0.78rem;
+    }
+    .info-strip {
+      display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px;
+    }
+    .info-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 999px; padding: 4px 10px; font-size: 0.74rem; color: var(--muted);
+    }
+    .info-pill strong { color: var(--text); font-weight: 700; }
+    .info-pill.peak { border-color: rgba(255, 183, 3, 0.35); background: rgba(255, 183, 3, 0.08); }
+    .info-pill.peak strong { color: #ffd166; }
+    .info-pill.quiet { border-color: rgba(56, 189, 248, 0.32); background: rgba(56, 189, 248, 0.08); }
+    .info-pill.quiet strong { color: #7dd3fc; }
+
+    .chart-card {
+      background: linear-gradient(180deg, rgba(26, 32, 53, 0.96), rgba(20, 24, 40, 0.96));
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 15px 12px; margin-bottom: 12px; position: relative;
+    }
+    .chart-head {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .chart-title { font-size: 0.92rem; font-weight: 800; color: var(--text); }
+    .chart-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+    .chart-svg-wrap {
+      width: 100%; position: relative; user-select: none;
+    }
+    .chart-svg {
+      width: 100%; height: auto; display: block; overflow: visible;
+    }
+    .chart-legend {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;
+    }
+    .legend-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: 999px; padding: 3px 9px; font-size: 0.73rem; font-weight: 600;
+      color: var(--text); cursor: pointer; transition: all 0.14s ease;
+    }
+    .legend-pill:hover { border-color: rgba(255,255,255,0.34); }
+    .legend-pill.muted { opacity: 0.38; text-decoration: line-through; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .chart-empty {
+      padding: 26px 14px; text-align: center; color: var(--muted); font-size: 0.82rem;
+      background: rgba(16, 20, 35, 0.65); border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+    }
+    .chart-hint-banner {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 9px; padding: 8px 11px; font-size: 0.76rem; color: #bae6fd;
+      margin-bottom: 11px;
+    }
+
+    /* HEATMAP 7x24 */
+    .heatmap-wrap {
+      display: grid; grid-template-columns: 34px 1fr; gap: 6px; align-items: center;
+    }
+    .heatmap-hours {
+      grid-column: 2; display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px;
+      font-size: 0.65rem; color: var(--muted); text-align: center; margin-bottom: 2px;
+    }
+    .heatmap-row-label {
+      font-size: 0.71rem; font-weight: 700; color: var(--muted); text-align: right; padding-right: 4px;
+    }
+    .heatmap-row-cells {
+      display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px;
+    }
+    .hm-cell {
+      aspect-ratio: 1.15 / 1; min-height: 15px; border-radius: 4px;
+      background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.04);
+      cursor: pointer; transition: transform 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+    }
+    .hm-cell:hover {
+      transform: scale(1.22); z-index: 2;
+      border-color: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+    }
+    .heatmap-scale {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; color: var(--muted);
+    }
+    .hm-swatch {
+      width: 11px; height: 11px; border-radius: 3px; display: inline-block;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    /* FLOATING GLASS TOOLTIP */
+    .chart-tooltip {
+      position: fixed; pointer-events: none; z-index: 999;
+      min-width: 195px; max-width: 280px;
+      background: rgba(13, 18, 34, 0.95);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px; padding: 9px 11px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+      font-size: 0.76rem; color: var(--text);
+      opacity: 0; transform: translateY(4px);
+      transition: opacity 0.1s ease, transform 0.1s ease;
+    }
+    .chart-tooltip.visible { opacity: 1; transform: translateY(0); }
+    .tt-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-weight: 800; font-size: 0.79rem; padding-bottom: 6px; margin-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.09); color: #fff;
+    }
+    .tt-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 2px 0;
+    }
+    .tt-label {
+      display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .tt-val { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tt-divider { height: 1px; background: rgba(255,255,255,0.08); margin: 5px 0; }
+    .tt-sub { font-size: 0.69rem; color: var(--muted); margin-top: 4px; }
+    .tt-badge {
+      font-size: 0.66rem; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+      background: rgba(0, 230, 150, 0.16); color: var(--accent);
+    }
+    .tt-badge.peak { background: rgba(255, 183, 3, 0.2); color: #ffd166; }
+    .tt-badge.quiet { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+    .tt-badge.reset { background: rgba(167, 139, 250, 0.22); color: #ddd6fe; }
+
+    .btn-charts {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(0, 230, 150, 0.16));
+      border-color: rgba(56, 189, 248, 0.42); color: #e0f2fe;
+    }
+    .btn-charts:hover:not(:disabled) {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(0, 230, 150, 0.28));
+      border-color: rgba(0, 230, 150, 0.65);
+    }
   </style>
 </head>
 <body>
@@ -230,6 +389,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button class="btn btn-charts btn-sm" id="btnOpenCharts" title="Abrir gráficos de uso por horário e histórico">📈 Gráficos</button>
       <button class="btn btn-sm" id="btnMinimizeTray" title="Ocultar na bandeja do Windows">⬇ Bandeja</button>
       <button class="btn btn-primary btn-sm" id="btnRefresh">↻ Atualizar</button>
     </div>
@@ -237,6 +397,7 @@
 
   <nav class="tabs">
     <button class="tab-btn active" data-tab="dashboard">📊 Uso Atual</button>
+    <button class="tab-btn" data-tab="charts">📈 Gráficos</button>
     <button class="tab-btn" data-tab="settings">⚙️ Configurações</button>
     <button class="tab-btn" data-tab="logs">📋 Logs</button>
   </nav>
@@ -253,7 +414,82 @@
     <div class="future-note">
       <strong>🔌 Arquitetura Multi-Provider:</strong> pronto para adicionar novos conectores
       (Claude Direct, OpenAI / ChatGPT, Cursor, Copilot) em <code>src/providers/</code> —
-      todos herdam automaticamente o ícone na bandeja, painel, alertas e logs.
+      todos herdam automaticamente o ícone na bandeja, histórico SQLite, gráficos, alertas e logs.
+    </div>
+  </section>
+
+  <!-- TAB GRÁFICOS DE USO -->
+  <section class="panel" id="panel-charts">
+    <div class="charts-toolbar">
+      <div class="seg-group" id="chartRangeGroup">
+        <button type="button" class="seg-btn" data-range="24h">24h</button>
+        <button type="button" class="seg-btn active" data-range="7d">7 dias</button>
+        <button type="button" class="seg-btn" data-range="30d">30 dias</button>
+        <button type="button" class="seg-btn" data-range="all">Tudo</button>
+      </div>
+      <div class="charts-controls-right">
+        <select id="chartSeriesFilter" title="Filtrar por modelo ou janela">
+          <option value="all">Todas as quotas</option>
+          <option value="short_windows">Janelas curtas (5h / diária)</option>
+        </select>
+        <button type="button" class="btn btn-sm" id="btnReloadCharts" title="Recarregar gráficos do SQLite">↻</button>
+        <button type="button" class="btn btn-sm" id="btnOpenDbDir" title="Mostrar banco quota_history.db no Explorer">🗄️ SQLite</button>
+      </div>
+    </div>
+
+    <div class="info-strip" id="chartInfoStrip"></div>
+    <div class="chart-hint-banner" id="chartHintBanner" style="display:none;"></div>
+
+    <!-- GRÁFICO 1: USO POR HORÁRIO (00h - 23h) -->
+    <div class="chart-card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">⏰ Uso por Horário do Dia (00h – 23h)</div>
+          <div class="chart-sub">Descubra os horários em que você mais e menos utiliza IA. Passe o mouse sobre qualquer hora.</div>
+        </div>
+        <div class="seg-group" id="hourlyMetricGroup">
+          <button type="button" class="seg-btn active" data-metric="delta">Consumo (Δ%)</button>
+          <button type="button" class="seg-btn" data-metric="avg_day">Média/dia</button>
+          <button type="button" class="seg-btn" data-metric="used">Ocupação (%)</button>
+        </div>
+      </div>
+      <div class="chart-svg-wrap" id="hourlyChartWrap"></div>
+    </div>
+
+    <!-- GRÁFICO 2: EVOLUÇÃO DA QUOTA NO TEMPO -->
+    <div class="chart-card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">📈 Evolução da Quota no Tempo</div>
+          <div class="chart-sub">Passe o mouse sobre a linha do tempo para inspecionar o valor exato em cada horário.</div>
+        </div>
+        <div class="seg-group" id="timelineModeGroup">
+          <button type="button" class="seg-btn active" data-mode="remaining">% Restante</button>
+          <button type="button" class="seg-btn" data-mode="used">% Usado</button>
+        </div>
+      </div>
+      <div class="chart-legend" id="timelineLegend"></div>
+      <div class="chart-svg-wrap" id="timelineChartWrap"></div>
+    </div>
+
+    <!-- GRÁFICO 3: MAPA DE CALOR SEMANAL -->
+    <div class="chart-card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">🗓️ Mapa de Calor — Dia da Semana × Horário</div>
+          <div class="chart-sub">Intensidade de uso distribuída pelos 7 dias da semana e 24 horas do dia.</div>
+        </div>
+        <div class="heatmap-scale" id="heatmapScale">
+          <span>Menos</span>
+          <span class="hm-swatch" style="background:rgba(255,255,255,0.04)"></span>
+          <span class="hm-swatch" style="background:rgba(56,189,248,0.28)"></span>
+          <span class="hm-swatch" style="background:rgba(0,230,150,0.52)"></span>
+          <span class="hm-swatch" style="background:rgba(255,183,3,0.74)"></span>
+          <span class="hm-swatch" style="background:rgba(255,77,109,0.9)"></span>
+          <span>Mais</span>
+        </div>
+      </div>
+      <div id="heatmapWrap"></div>
     </div>
   </section>
 
@@ -381,6 +617,7 @@
   </section>
 
   <div class="toast-bar" id="toastBar"></div>
+  <div class="chart-tooltip" id="chartTooltip"></div>
 
   <script>
     let currentState = null;
@@ -662,13 +899,780 @@
       await api('/api/open-url', 'POST', { url });
     }
 
+    // ==================== GRÁFICOS DE USO (SQLite) ====================
+    const SERIES_PALETTE = ['#00e696', '#38bdf8', '#ffb703', '#a78bfa', '#fb7185', '#2dd4bf', '#f97316'];
+    const WEEKDAY_FULL = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+
+    const chartState = {
+      range: '7d',
+      seriesFilter: 'all',
+      hourlyMetric: 'delta',   // 'delta' | 'avg_day' | 'used'
+      timelineMode: 'remaining', // 'remaining' | 'used'
+      hiddenSeries: new Set(),
+      data: null,
+      loading: false,
+    };
+
+    function seriesColor(idx) {
+      return SERIES_PALETTE[idx % SERIES_PALETTE.length];
+    }
+
+    function seriesColorByKey(key, fallbackIdx = 0) {
+      const list = chartState.data?.availableSeries || [];
+      const found = list.findIndex(s => s.key === key);
+      return seriesColor(found >= 0 ? found : fallbackIdx);
+    }
+
+    function fmtBytes(bytes) {
+      if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function fmtPct(v, decimals = 1) {
+      const n = Number(v || 0);
+      return `${n.toFixed(decimals)}%`;
+    }
+
+    const tooltipEl = document.getElementById('chartTooltip');
+
+    function showChartTooltip(html, clientX, clientY) {
+      tooltipEl.innerHTML = html;
+      tooltipEl.classList.add('visible');
+      const pad = 14;
+      const rect = tooltipEl.getBoundingClientRect();
+      let left = clientX + pad;
+      let top = clientY - rect.height / 2;
+      if (left + rect.width > window.innerWidth - 10) {
+        left = clientX - rect.width - pad;
+      }
+      if (left < 10) left = 10;
+      if (top < 10) top = 10;
+      if (top + rect.height > window.innerHeight - 10) {
+        top = window.innerHeight - rect.height - 10;
+      }
+      tooltipEl.style.left = `${Math.round(left)}px`;
+      tooltipEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function hideChartTooltip() {
+      tooltipEl.classList.remove('visible');
+    }
+
+    function syncSeriesFilterOptions(availableSeries) {
+      const sel = document.getElementById('chartSeriesFilter');
+      if (!sel) return;
+      const prev = chartState.seriesFilter;
+      const baseOptions = [
+        '<option value="all">Todas as quotas</option>',
+        '<option value="short_windows">Janelas curtas (5h / diária)</option>',
+      ];
+      const seriesOptions = (availableSeries || []).map(s =>
+        `<option value="${esc(s.key)}">${esc(s.shortLabel)} (${s.sampleCount})</option>`
+      );
+      sel.innerHTML = baseOptions.concat(seriesOptions).join('');
+      const hasPrev = Array.from(sel.options).some(o => o.value === prev);
+      sel.value = hasPrev ? prev : 'all';
+      chartState.seriesFilter = sel.value;
+    }
+
+    async function loadHistory() {
+      if (chartState.loading) return;
+      chartState.loading = true;
+      const btn = document.getElementById('btnReloadCharts');
+      if (btn) btn.disabled = true;
+      try {
+        const qs = new URLSearchParams({
+          range: chartState.range,
+          series: chartState.seriesFilter,
+        });
+        const res = await api(`/api/history?${qs.toString()}`);
+        if (res && res.ok) {
+          chartState.data = res;
+          syncSeriesFilterOptions(res.availableSeries);
+          renderCharts();
+        } else {
+          showToast('Erro ao carregar histórico SQLite: ' + (res?.error || 'desconhecido'));
+        }
+      } finally {
+        chartState.loading = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderCharts() {
+      const data = chartState.data;
+      if (!data) return;
+
+      renderChartMeta(data);
+      renderHourlyChart(data);
+      renderTimelineChart(data);
+      renderHeatmap(data);
+    }
+
+    function renderChartMeta(data) {
+      const meta = data.meta || {};
+      const strip = document.getElementById('chartInfoStrip');
+      const hint = document.getElementById('chartHintBanner');
+
+      const pills = [];
+      pills.push(
+        `<span class="info-pill">🗄️ <strong>${meta.distinctPollsInRange || 0}</strong> atualizações no período (${meta.totalSamplesAllTime || 0} registros • ${fmtBytes(meta.dbSizeBytes)})</span>`
+      );
+      if (meta.busiestHour !== null && meta.busiestHour !== undefined) {
+        const h = String(meta.busiestHour).padStart(2, '0');
+        pills.push(
+          `<span class="info-pill peak">🔥 Pico de uso: <strong>${h}:00 – ${h}:59</strong></span>`
+        );
+      }
+      if (
+        meta.quietestHour !== null &&
+        meta.quietestHour !== undefined &&
+        meta.quietestHour !== meta.busiestHour
+      ) {
+        const q = String(meta.quietestHour).padStart(2, '0');
+        pills.push(
+          `<span class="info-pill quiet">🌙 Menor uso: <strong>${q}:00 – ${q}:59</strong></span>`
+        );
+      }
+      if (meta.firstRecordedLocal && meta.lastRecordedLocal) {
+        pills.push(
+          `<span class="info-pill">📅 Histórico desde <strong>${esc(meta.firstRecordedLocal)}</strong></span>`
+        );
+      }
+      strip.innerHTML = pills.join('');
+
+      if ((meta.distinctPollsInRange || 0) < 2) {
+        hint.style.display = 'flex';
+        hint.innerHTML = `<span>💡</span><span>Histórico SQLite ativo! Cada atualização automática ou clique em <strong>Atualizar</strong> grava um novo ponto. Após algumas leituras ao longo do dia, os picos de consumo (Δ%) por horário aparecerão automaticamente.</span>`;
+      } else {
+        hint.style.display = 'none';
+      }
+    }
+
+    function hourlyValue(h, metric) {
+      if (metric === 'avg_day') return Number(h.avgDeltaPerDay || 0);
+      if (metric === 'used') return Number(h.avgUsedPercent || 0);
+      return Number(h.totalDeltaUsed || 0);
+    }
+
+    function intensityColors(ratio) {
+      if (ratio <= 0.01) return ['#28324b', '#33415c'];
+      if (ratio < 0.30) return ['#0284c7', '#38bdf8'];
+      if (ratio < 0.62) return ['#059669', '#00e696'];
+      if (ratio < 0.85) return ['#f59e0b', '#ffd166'];
+      return ['#f43f5e', '#ffb703'];
+    }
+
+    function renderHourlyChart(data) {
+      const wrap = document.getElementById('hourlyChartWrap');
+      const hourly = data.hourly || [];
+      const metric = chartState.hourlyMetric;
+
+      if (!hourly.length || (data.meta?.totalSamplesInRange || 0) === 0) {
+        wrap.innerHTML = '<div class="chart-empty">Nenhuma leitura salva neste período ainda. Clique em <strong>↻ Atualizar</strong> para gravar a primeira amostra no SQLite.</div>';
+        return;
+      }
+
+      const values = hourly.map(h => hourlyValue(h, metric));
+      const rawMax = Math.max(...values, 0);
+      const allDeltaZero = metric !== 'used' && rawMax <= 0.001;
+      const yMax = metric === 'used'
+        ? Math.max(20, Math.ceil(rawMax / 20) * 20)
+        : Math.max(5, Math.ceil((rawMax * 1.15) / 5) * 5);
+
+      const peakVal = rawMax;
+      const nonEmptyHours = hourly.filter(h => h.sampleCount > 0);
+      const minVal = nonEmptyHours.length
+        ? Math.min(...nonEmptyHours.map(h => hourlyValue(h, metric)))
+        : 0;
+
+      const W = 640, H = 228;
+      const padL = 42, padR = 14, padT = 26, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const colW = plotW / 24;
+      const barW = Math.max(10, colW - 6);
+
+      // Faixas de turno do dia
+      const zones = [
+        { label: 'Madrugada', start: 0, end: 6, fill: 'rgba(56,189,248,0.03)' },
+        { label: 'Manhã', start: 6, end: 12, fill: 'rgba(0,230,150,0.03)' },
+        { label: 'Tarde', start: 12, end: 18, fill: 'rgba(255,183,3,0.035)' },
+        { label: 'Noite', start: 18, end: 24, fill: 'rgba(167,139,250,0.035)' },
+      ];
+
+      let defs = `
+        <defs>
+          <filter id="peakGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="3.5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+      `;
+      let zonesSvg = '';
+      zones.forEach(z => {
+        const x = padL + z.start * colW;
+        const w = (z.end - z.start) * colW;
+        zonesSvg += `<rect x="${x.toFixed(1)}" y="${padT}" width="${w.toFixed(1)}" height="${plotH}" fill="${z.fill}" rx="4" />`;
+        zonesSvg += `<text x="${(x + w / 2).toFixed(1)}" y="${padT - 9}" text-anchor="middle" fill="#64748b" font-size="9.5" font-weight="600">${z.label}</text>`;
+      });
+
+      // Linhas de grade Y
+      let gridSvg = '';
+      for (let i = 0; i <= 4; i++) {
+        const frac = i / 4;
+        const y = padT + plotH * (1 - frac);
+        const labelVal = yMax * frac;
+        const lbl = yMax >= 10 ? `${Math.round(labelVal)}%` : `${labelVal.toFixed(1)}%`;
+        gridSvg += `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"
+            stroke="rgba(255,255,255,${i === 0 ? '0.14' : '0.06'})"
+            stroke-dasharray="${i === 0 ? '' : '3 4'}" />
+          <text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#7c8bb0" font-size="10">${lbl}</text>
+        `;
+      }
+
+      let barsSvg = '';
+      let hitsSvg = '';
+
+      hourly.forEach((h, i) => {
+        const val = values[i];
+        const ratio = rawMax > 0 ? val / rawMax : 0;
+        const [cBot, cTop] = intensityColors(ratio);
+        const gradId = `hbarGrad_${i}`;
+        defs += `
+          <linearGradient id="${gradId}" x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stop-color="${cBot}" stop-opacity="0.88" />
+            <stop offset="100%" stop-color="${cTop}" stop-opacity="1" />
+          </linearGradient>
+        `;
+
+        const colX = padL + i * colW;
+        const bx = colX + (colW - barW) / 2;
+        const bh = val > 0 ? Math.max(4, (val / yMax) * plotH) : (h.sampleCount > 0 ? 2.5 : 0);
+        const by = padT + plotH - bh;
+        const isPeak = peakVal > 0 && Math.abs(val - peakVal) < 0.001;
+
+        // Trilha sutil de fundo
+        barsSvg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${barW.toFixed(1)}" height="${plotH}" rx="4" fill="rgba(255,255,255,0.022)" />`;
+
+        // Spotlight hover oculto inicialmente
+        barsSvg += `<rect class="hbar-spot" data-hour="${i}" x="${(colX + 1).toFixed(1)}" y="${padT}" width="${(colW - 2).toFixed(1)}" height="${plotH}" rx="5" fill="rgba(56,189,248,0.11)" opacity="0" />`;
+
+        if (bh > 0) {
+          barsSvg += `<rect class="hbar-rect" data-hour="${i}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="url(#${gradId})" ${isPeak ? 'filter="url(#peakGlow)"' : ''} />`;
+        }
+        if (isPeak) {
+          barsSvg += `<circle cx="${(bx + barW / 2).toFixed(1)}" cy="${Math.max(padT + 4, by - 7).toFixed(1)}" r="3" fill="#ffd166" />`;
+        }
+
+        // Rótulo X a cada 2 horas
+        if (i % 2 === 0) {
+          barsSvg += `<text x="${(colX + colW / 2).toFixed(1)}" y="${H - 9}" text-anchor="middle" fill="#8b99bd" font-size="10">${String(i).padStart(2, '0')}h</text>`;
+        }
+
+        // Zona de hit em toda a altura da coluna
+        hitsSvg += `<rect class="hbar-hit" data-hour="${i}" x="${colX.toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer;" />`;
+      });
+
+      defs += '</defs>';
+
+      const zeroNote = allDeltaZero
+        ? `<div style="margin-top:6px;font-size:0.74rem;color:var(--muted);text-align:center;">Ainda não houve queda de quota registrada entre leituras consecutivas — experimente alternar para <strong>Ocupação (%)</strong> ou aguarde mais uso.</div>`
+        : '';
+
+      wrap.innerHTML = `
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+          ${defs}
+          ${zonesSvg}
+          ${gridSvg}
+          ${barsSvg}
+          ${hitsSvg}
+        </svg>
+        ${zeroNote}
+      `;
+
+      const spots = wrap.querySelectorAll('.hbar-spot');
+      const rects = wrap.querySelectorAll('.hbar-rect');
+      wrap.querySelectorAll('.hbar-hit').forEach(hit => {
+        const idx = Number(hit.dataset.hour);
+        const h = hourly[idx];
+        hit.addEventListener('mousemove', ev => {
+          spots.forEach(s => s.setAttribute('opacity', Number(s.dataset.hour) === idx ? '1' : '0'));
+          rects.forEach(r => r.setAttribute('opacity', Number(r.dataset.hour) === idx ? '1' : '0.52'));
+
+          const val = values[idx];
+          const isPeak = peakVal > 0 && Math.abs(val - peakVal) < 0.001;
+          const isQuiet = h.sampleCount > 0 && !isPeak && peakVal > 0 && Math.abs(val - minVal) < 0.001;
+          const badge = isPeak
+            ? '<span class="tt-badge peak">🔥 Pico</span>'
+            : isQuiet
+              ? '<span class="tt-badge quiet">🌙 Baixo</span>'
+              : '';
+
+          let breakdownHtml = '';
+          if ((h.seriesBreakdown || []).length > 1) {
+            breakdownHtml = '<div class="tt-divider"></div>' + h.seriesBreakdown.map((b, bi) => `
+              <div class="tt-row">
+                <span class="tt-label"><span class="legend-dot" style="background:${seriesColorByKey(b.key, bi)}"></span>${esc(b.shortLabel)}</span>
+                <span class="tt-val">${metric === 'used' ? fmtPct(b.avgUsedPercent) : '+' + fmtPct(b.deltaUsed)}</span>
+              </div>
+            `).join('');
+          }
+
+          const html = `
+            <div class="tt-head"><span>⏰ ${esc(h.rangeLabel)}</span>${badge}</div>
+            <div class="tt-row"><span class="tt-label">Consumo acumulado (Δ)</span><span class="tt-val" style="color:var(--accent)">+${fmtPct(h.totalDeltaUsed)}</span></div>
+            ${h.activeDays > 1 ? `<div class="tt-row"><span class="tt-label">Média por dia ativo</span><span class="tt-val">+${fmtPct(h.avgDeltaPerDay)}/dia</span></div>` : ''}
+            <div class="tt-row"><span class="tt-label">Ocupação média</span><span class="tt-val">${fmtPct(h.avgUsedPercent)} usado</span></div>
+            <div class="tt-row"><span class="tt-label">Leituras salvas</span><span class="tt-val">${h.sampleCount} (${h.activeDays} ${h.activeDays === 1 ? 'dia' : 'dias'})</span></div>
+            ${breakdownHtml}
+          `;
+          showChartTooltip(html, ev.clientX, ev.clientY);
+        });
+        hit.addEventListener('mouseleave', () => {
+          spots.forEach(s => s.setAttribute('opacity', '0'));
+          rects.forEach(r => r.setAttribute('opacity', '1'));
+          hideChartTooltip();
+        });
+      });
+    }
+
+    // Spline cúbica monótona (Fritsch-Carlson) em um único sub-path contínuo (sem artefatos no preenchimento)
+    function buildSmoothPath(coords, resetFlags) {
+      if (!coords.length) return '';
+      if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+
+      // Agrupa em trechos contínuos separados por resets (cada reset é ligado com linha reta `L`)
+      const runs = [];
+      let cur = [coords[0]];
+      for (let i = 1; i < coords.length; i++) {
+        if (resetFlags[i]) {
+          runs.push(cur);
+          cur = [coords[i]];
+        } else {
+          cur.push(coords[i]);
+        }
+      }
+      if (cur.length) runs.push(cur);
+
+      let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+      for (let r = 0; r < runs.length; r++) {
+        const pts = runs[r];
+        if (!pts.length) continue;
+        if (r > 0) {
+          // Salto reto na renovação de janela
+          d += ` L ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        }
+        if (pts.length === 1) continue;
+        if (pts.length === 2) {
+          d += ` L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+          continue;
+        }
+        const n = pts.length;
+        const m = new Array(n).fill(0);
+        const dx = new Array(n - 1);
+        const slope = new Array(n - 1);
+        for (let i = 0; i < n - 1; i++) {
+          dx[i] = Math.max(0.001, pts[i + 1].x - pts[i].x);
+          slope[i] = (pts[i + 1].y - pts[i].y) / dx[i];
+        }
+        m[0] = slope[0];
+        m[n - 1] = slope[n - 2];
+        for (let i = 1; i < n - 1; i++) {
+          m[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2;
+        }
+        for (let i = 0; i < n - 1; i++) {
+          if (Math.abs(slope[i]) < 1e-6) {
+            m[i] = 0;
+            m[i + 1] = 0;
+          } else {
+            const a = m[i] / slope[i];
+            const b = m[i + 1] / slope[i];
+            const s = Math.hypot(a, b);
+            if (s > 3) {
+              const t = 3 / s;
+              m[i] = t * a * slope[i];
+              m[i + 1] = t * b * slope[i];
+            }
+          }
+        }
+        for (let i = 0; i < n - 1; i++) {
+          const h = dx[i] / 3;
+          const cp1x = pts[i].x + h;
+          const cp1y = pts[i].y + m[i] * h;
+          const cp2x = pts[i + 1].x - h;
+          const cp2y = pts[i + 1].y - m[i + 1] * h;
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${pts[i + 1].y.toFixed(1)}`;
+        }
+      }
+      return d;
+    }
+
+    function renderTimelineChart(data) {
+      const wrap = document.getElementById('timelineChartWrap');
+      const legendEl = document.getElementById('timelineLegend');
+      const timelines = data.timelines || [];
+
+      if (!timelines.length) {
+        legendEl.innerHTML = '';
+        wrap.innerHTML = '<div class="chart-empty">Sem dados na linha do tempo para o período selecionado.</div>';
+        return;
+      }
+
+      // Renderiza pills de legenda clicáveis
+      legendEl.innerHTML = timelines.map((tl, idx) => {
+        const hidden = chartState.hiddenSeries.has(tl.key);
+        const color = seriesColorByKey(tl.key, idx);
+        return `
+          <button type="button" class="legend-pill ${hidden ? 'muted' : ''}" data-series-toggle="${esc(tl.key)}">
+            <span class="legend-dot" style="background:${color}"></span>
+            <span>${esc(tl.shortLabel)}</span>
+          </button>
+        `;
+      }).join('');
+
+      legendEl.querySelectorAll('[data-series-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.seriesToggle;
+          if (chartState.hiddenSeries.has(k)) {
+            chartState.hiddenSeries.delete(k);
+          } else {
+            // Mantém ao menos 1 série visível
+            const visibleCount = timelines.filter(t => !chartState.hiddenSeries.has(t.key)).length;
+            if (visibleCount > 1) chartState.hiddenSeries.add(k);
+          }
+          renderTimelineChart(data);
+        });
+      });
+
+      const visibleSeries = timelines
+        .map((tl, idx) => ({ tl, color: seriesColorByKey(tl.key, idx), idx }))
+        .filter(item => !chartState.hiddenSeries.has(item.tl.key) && item.tl.points.length > 0);
+
+      if (!visibleSeries.length) {
+        wrap.innerHTML = '<div class="chart-empty">Selecione ao menos uma série acima para visualizar o gráfico.</div>';
+        return;
+      }
+
+      const mode = chartState.timelineMode;
+      const allEpochs = visibleSeries.flatMap(s => s.tl.points.map(p => p.epoch));
+      let minEp = Math.min(...allEpochs);
+      let maxEp = Math.max(...allEpochs);
+      const singlePoint = maxEp - minEp < 10;
+      if (singlePoint) {
+        minEp -= 1800;
+        maxEp += 1800;
+      }
+      const spanEp = Math.max(1, maxEp - minEp);
+
+      const W = 640, H = 246;
+      const padL = 42, padR = 16, padT = 16, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const xOf = ep => padL + ((ep - minEp) / spanEp) * plotW;
+      const yOf = pct => padT + (1 - Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+      let defs = '<defs>';
+      let gridSvg = '';
+      [0, 25, 50, 75, 100].forEach(val => {
+        const y = yOf(val);
+        gridSvg += `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"
+            stroke="rgba(255,255,255,${val === 0 ? '0.14' : '0.065'})"
+            stroke-dasharray="${val === 0 ? '' : '3 4'}" />
+          <text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#7c8bb0" font-size="10">${val}%</text>
+        `;
+      });
+
+      // Rótulos de eixo X (5 marcas bem espaçadas)
+      const tickCount = singlePoint ? 1 : 5;
+      for (let i = 0; i < tickCount; i++) {
+        const ep = singlePoint ? allEpochs[0] : Math.round(minEp + (spanEp * i) / (tickCount - 1));
+        const d = new Date(ep * 1000);
+        const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const ddmm = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = spanEp <= 86400 * 1.1 ? hhmm : `${ddmm} ${hhmm}`;
+        const x = xOf(ep);
+        const anchor = i === 0 && !singlePoint ? 'start' : (i === tickCount - 1 && !singlePoint ? 'end' : 'middle');
+        gridSvg += `<text x="${x.toFixed(1)}" y="${H - 9}" text-anchor="${anchor}" fill="#8b99bd" font-size="9.8">${label}</text>`;
+      }
+
+      let areasSvg = '';
+      let linesSvg = '';
+      let dotsSvg = '';
+
+      visibleSeries.forEach(({ tl, color, idx }) => {
+        const gradId = `tlArea_${idx}`;
+        defs += `
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${color}" stop-opacity="0.24" />
+            <stop offset="100%" stop-color="${color}" stop-opacity="0.0" />
+          </linearGradient>
+        `;
+
+        const coords = tl.points.map(p => ({
+          x: xOf(p.epoch),
+          y: yOf(mode === 'used' ? p.usedPercent : p.remainingPercent),
+          p,
+        }));
+        const resetFlags = tl.points.map(p => Boolean(p.wasReset));
+
+        if (coords.length >= 2) {
+          const linePath = buildSmoothPath(coords, resetFlags);
+          // Área preenchida apenas quando há poucos ou sem resets drásticos, usando base Y=0%
+          const firstX = coords[0].x.toFixed(1);
+          const lastX = coords[coords.length - 1].x.toFixed(1);
+          const baseY = (padT + plotH).toFixed(1);
+          const areaPath = `${linePath} L ${lastX} ${baseY} L ${firstX} ${baseY} Z`;
+          if (visibleSeries.length <= 2) {
+            areasSvg += `<path d="${areaPath}" fill="url(#${gradId})" />`;
+          } else {
+            areasSvg += `<path d="${areaPath}" fill="url(#${gradId})" opacity="0.45" />`;
+          }
+          linesSvg += `<path d="${linePath}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`;
+        }
+
+        // Pontos quando poucos dados OU marcadores de reset
+        coords.forEach(c => {
+          if (coords.length <= 18) {
+            dotsSvg += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.2" fill="#0c0e18" stroke="${color}" stroke-width="2" />`;
+          }
+          if (c.p.wasReset) {
+            dotsSvg += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="rgba(167,139,250,0.28)" stroke="#ddd6fe" stroke-width="1.5" />`;
+          }
+        });
+      });
+
+      defs += '</defs>';
+
+      // Conjunto único de timestamps para snap do crosshair
+      const uniqueEpochs = Array.from(new Set(allEpochs)).sort((a, b) => a - b);
+
+      wrap.innerHTML = `
+        <svg class="chart-svg" id="timelineSvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+          ${defs}
+          ${gridSvg}
+          ${areasSvg}
+          ${linesSvg}
+          ${dotsSvg}
+          <line id="tlCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="3 3" opacity="0" />
+          <g id="tlHoverDots"></g>
+          <rect id="tlHitArea" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+        </svg>
+      `;
+
+      const svgEl = wrap.querySelector('#timelineSvg');
+      const hitEl = wrap.querySelector('#tlHitArea');
+      const crossEl = wrap.querySelector('#tlCrosshair');
+      const hoverDotsEl = wrap.querySelector('#tlHoverDots');
+
+      function findNearestPoint(points, targetEpoch) {
+        let best = points[0];
+        let bestDiff = Math.abs(points[0].epoch - targetEpoch);
+        for (let i = 1; i < points.length; i++) {
+          const diff = Math.abs(points[i].epoch - targetEpoch);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = points[i];
+          }
+        }
+        return { point: best, diff: bestDiff };
+      }
+
+      hitEl.addEventListener('mousemove', ev => {
+        const rect = svgEl.getBoundingClientRect();
+        const svgX = ((ev.clientX - rect.left) / rect.width) * W;
+        const clampedX = Math.max(padL, Math.min(W - padR, svgX));
+        const targetEpoch = minEp + ((clampedX - padL) / plotW) * spanEp;
+
+        // Snapa no timestamp real mais próximo
+        let snapEpoch = uniqueEpochs[0];
+        let minDist = Math.abs(uniqueEpochs[0] - targetEpoch);
+        for (let i = 1; i < uniqueEpochs.length; i++) {
+          const d = Math.abs(uniqueEpochs[i] - targetEpoch);
+          if (d < minDist) {
+            minDist = d;
+            snapEpoch = uniqueEpochs[i];
+          }
+        }
+
+        const snapX = xOf(snapEpoch);
+        crossEl.setAttribute('x1', snapX.toFixed(1));
+        crossEl.setAttribute('x2', snapX.toFixed(1));
+        crossEl.setAttribute('opacity', '1');
+
+        const tolerance = Math.max(900, spanEp * 0.08);
+        let dotsHtml = '';
+        let rowsHtml = '';
+        let headerLabel = '';
+
+        visibleSeries.forEach(({ tl, color }) => {
+          const { point, diff } = findNearestPoint(tl.points, snapEpoch);
+          if (!point || diff > tolerance) return;
+          if (!headerLabel) headerLabel = point.localLabel;
+
+          const val = mode === 'used' ? point.usedPercent : point.remainingPercent;
+          const cx = xOf(point.epoch);
+          const cy = yOf(val);
+
+          dotsHtml += `
+            <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7" fill="${color}" opacity="0.22" />
+            <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${color}" stroke="#0c0e18" stroke-width="1.8" />
+          `;
+
+          const deltaBadge = point.wasReset
+            ? '<span class="tt-badge reset">↻ Renovado</span>'
+            : point.deltaUsedPercent > 0.05
+              ? `<span style="color:#ffd166;font-size:0.7rem;">+${fmtPct(point.deltaUsedPercent)}</span>`
+              : '';
+
+          rowsHtml += `
+            <div class="tt-row">
+              <span class="tt-label"><span class="legend-dot" style="background:${color}"></span>${esc(tl.shortLabel)}</span>
+              <span class="tt-val">${fmtPct(val)} ${deltaBadge}</span>
+            </div>
+          `;
+        });
+
+        hoverDotsEl.innerHTML = dotsHtml;
+        if (rowsHtml) {
+          const modeLabel = mode === 'used' ? 'Usado' : 'Restante';
+          const html = `
+            <div class="tt-head"><span>📅 ${esc(headerLabel)}</span><span class="tt-badge">${modeLabel}</span></div>
+            ${rowsHtml}
+          `;
+          showChartTooltip(html, ev.clientX, ev.clientY);
+        }
+      });
+
+      hitEl.addEventListener('mouseleave', () => {
+        crossEl.setAttribute('opacity', '0');
+        hoverDotsEl.innerHTML = '';
+        hideChartTooltip();
+      });
+    }
+
+    function heatmapColor(val, maxVal, sampleCount) {
+      if (sampleCount === 0) return 'rgba(255,255,255,0.032)';
+      if (maxVal <= 0.001 || val <= 0.001) return 'rgba(56,189,248,0.11)';
+      const r = val / maxVal;
+      if (r < 0.25) return 'rgba(56,189,248,0.32)';
+      if (r < 0.52) return 'rgba(0,230,150,0.52)';
+      if (r < 0.78) return 'rgba(255,183,3,0.74)';
+      return 'rgba(255,77,109,0.9)';
+    }
+
+    function renderHeatmap(data) {
+      const wrap = document.getElementById('heatmapWrap');
+      const cells = data.heatmap || [];
+      const metric = chartState.hourlyMetric;
+
+      if (!cells.length || (data.meta?.totalSamplesInRange || 0) === 0) {
+        wrap.innerHTML = '<div class="chart-empty">O mapa de calor será preenchido conforme os registros forem salvos no SQLite.</div>';
+        return;
+      }
+
+      const cellVal = c => (metric === 'used' ? Number(c.avgUsedPercent || 0) : Number(c.totalDeltaUsed || 0));
+      const maxVal = Math.max(...cells.map(cellVal), 0);
+
+      let html = '<div class="heatmap-wrap">';
+      html += '<div class="heatmap-hours">';
+      for (let h = 0; h < 24; h++) {
+        html += `<span>${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</span>`;
+      }
+      html += '</div>';
+
+      for (let w = 0; w < 7; w++) {
+        const dayCells = cells.filter(c => c.weekday === w).sort((a, b) => a.hour - b.hour);
+        const dayLbl = dayCells[0]?.weekdayLabel || '';
+        html += `<div class="heatmap-row-label">${esc(dayLbl)}</div>`;
+        html += '<div class="heatmap-row-cells">';
+        dayCells.forEach(c => {
+          const val = cellVal(c);
+          const bg = heatmapColor(val, maxVal, c.sampleCount);
+          html += `<div class="hm-cell" data-w="${c.weekday}" data-h="${c.hour}" style="background:${bg};"></div>`;
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+      wrap.innerHTML = html;
+
+      const cellMap = new Map(cells.map(c => [`${c.weekday}-${c.hour}`, c]));
+      wrap.querySelectorAll('.hm-cell').forEach(el => {
+        const c = cellMap.get(`${el.dataset.w}-${el.dataset.h}`);
+        if (!c) return;
+        el.addEventListener('mousemove', ev => {
+          const hStr = String(c.hour).padStart(2, '0');
+          const dayFull = WEEKDAY_FULL[c.weekday] || c.weekdayLabel;
+          const htmlTip = `
+            <div class="tt-head"><span>🗓️ ${esc(dayFull)}</span><span class="tt-badge">${hStr}:00 – ${hStr}:59</span></div>
+            <div class="tt-row"><span class="tt-label">Consumo acumulado (Δ)</span><span class="tt-val" style="color:var(--accent)">+${fmtPct(c.totalDeltaUsed)}</span></div>
+            <div class="tt-row"><span class="tt-label">Ocupação média</span><span class="tt-val">${fmtPct(c.avgUsedPercent)} usado</span></div>
+            <div class="tt-row"><span class="tt-label">Leituras salvas</span><span class="tt-val">${c.sampleCount}</span></div>
+          `;
+          showChartTooltip(htmlTip, ev.clientX, ev.clientY);
+        });
+        el.addEventListener('mouseleave', hideChartTooltip);
+      });
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tabId}`));
+      hideChartTooltip();
+      if (tabId === 'logs') loadLogs();
+      if (tabId === 'charts') loadHistory();
+    }
+
+    window.__openTab = tabId => {
+      switchTab(tabId);
+    };
+
     document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('btnOpenCharts').addEventListener('click', () => {
+      switchTab('charts');
+    });
+
+    document.querySelectorAll('#chartRangeGroup .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${btn.dataset.tab}`));
-        if (btn.dataset.tab === 'logs') loadLogs();
+        document.querySelectorAll('#chartRangeGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        chartState.range = btn.dataset.range;
+        loadHistory();
       });
     });
+
+    document.getElementById('chartSeriesFilter').addEventListener('change', ev => {
+      chartState.seriesFilter = ev.target.value;
+      chartState.hiddenSeries.clear();
+      loadHistory();
+    });
+
+    document.querySelectorAll('#hourlyMetricGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#hourlyMetricGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        chartState.hourlyMetric = btn.dataset.metric;
+        if (chartState.data) {
+          renderHourlyChart(chartState.data);
+          renderHeatmap(chartState.data);
+        }
+      });
+    });
+
+    document.querySelectorAll('#timelineModeGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#timelineModeGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        chartState.timelineMode = btn.dataset.mode;
+        if (chartState.data) renderTimelineChart(chartState.data);
+      });
+    });
+
+    document.getElementById('btnReloadCharts').addEventListener('click', loadHistory);
+    document.getElementById('btnOpenDbDir').addEventListener('click', () => api('/api/open-db-dir', 'POST'));
 
     document.getElementById('btnMinimizeTray').addEventListener('click', () => {
       api('/api/hide', 'POST');
@@ -683,7 +1687,10 @@
         if (data && data.ok) {
           currentState = data;
           renderDashboard();
-          showToast('✓ Quota atualizada!');
+          if (document.getElementById('panel-charts').classList.contains('active')) {
+            loadHistory();
+          }
+          showToast('✓ Quota atualizada e salva no histórico!');
         }
       } finally {
         btn.disabled = false;
@@ -759,6 +1766,9 @@
       loadState();
       if (document.getElementById('panel-logs').classList.contains('active')) {
         loadLogs();
+      }
+      if (document.getElementById('panel-charts').classList.contains('active')) {
+        loadHistory();
       }
     };
 

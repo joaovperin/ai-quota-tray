@@ -2,6 +2,7 @@
 
 mod autostart;
 mod config;
+mod db;
 mod hidden_exec;
 mod logger;
 mod notifier;
@@ -11,6 +12,7 @@ mod tray_icon_gen;
 
 use chrono::{Local, Utc};
 use config::AppConfig;
+use db::QuotaDb;
 use hidden_exec::ExecStrategy;
 use http::{Response, StatusCode};
 use logger::Logger;
@@ -20,6 +22,7 @@ use serde_json::{json, Value};
 use single_instance::SingleInstanceGuard;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -40,6 +43,7 @@ const WINDOW_TITLE: &str = "AI Quota Tray";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\AIQuotaTraySingleInstance_v1";
 
 const ID_OPEN_PANEL: &str = "open_panel";
+const ID_OPEN_CHARTS: &str = "open_charts";
 const ID_REFRESH_NOW: &str = "refresh_now";
 const ID_TOGGLE_NOTIF: &str = "toggle_notif";
 const ID_TEST_TOAST: &str = "test_toast";
@@ -60,6 +64,7 @@ enum UserEvent {
 struct SharedState {
     registry: ProviderRegistry,
     logger: Arc<Logger>,
+    db: Option<Arc<QuotaDb>>,
     config: Mutex<AppConfig>,
     snapshots: Mutex<Vec<ProviderSnapshot>>,
     is_fetching: Mutex<bool>,
@@ -200,6 +205,25 @@ impl SharedState {
             let mut guard = self.snapshots.lock().unwrap_or_else(|e| e.into_inner());
             *guard = snaps.clone();
         }
+        if let Some(ref db) = self.db {
+            match db.record_snapshots(&snaps) {
+                Ok(saved) if saved > 0 => {
+                    self.logger.info(
+                        "DB_SAMPLES_SAVED",
+                        &format!("{} registro(s) de quota salvos no histórico SQLite.", saved),
+                        Some(json!({ "savedRows": saved })),
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.logger.error(
+                        "DB_SAVE_FAILED",
+                        &format!("Falha ao salvar histórico no SQLite: {}", e),
+                        None,
+                    );
+                }
+            }
+        }
         {
             let mut fetching = self.is_fetching.lock().unwrap_or_else(|e| e.into_inner());
             *fetching = false;
@@ -227,6 +251,7 @@ impl SharedState {
             "execStrategies": ExecStrategy::all_infos(),
             "snapshots": snaps,
             "configDir": config::data_dir().to_string_lossy(),
+            "dbPath": config::data_dir().join("quota_history.db").to_string_lossy(),
             "logFile": self.logger.log_file_path().to_string_lossy()
         })
     }
@@ -337,6 +362,12 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
         true,
         None,
     ));
+    let _ = menu.append(&MenuItem::with_id(
+        ID_OPEN_CHARTS,
+        "📈 Gráficos de Uso",
+        true,
+        None,
+    ));
     let _ = menu.append(&MenuItem::with_id(ID_REFRESH_NOW, "↻ Atualizar Agora", true, None));
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&CheckMenuItem::with_id(
@@ -388,6 +419,38 @@ fn open_external_url(url: &str) {
             windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
         );
     }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn query_param(query: &str, key: &str) -> Option<String> {
+    let prefix = format!("{}=", key);
+    query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix(&prefix))
+        .map(percent_decode)
 }
 
 fn json_resp(status: u16, val: Value) -> Response<Vec<u8>> {
@@ -453,9 +516,30 @@ fn main() {
     let mut initial_cfg = config::load_config();
     initial_cfg.start_with_windows = autostart::is_autostart_enabled();
 
+    let db_path = config::data_dir().join("quota_history.db");
+    let db = match QuotaDb::open(db_path.clone()) {
+        Ok(instance) => {
+            logger.info(
+                "DB_READY",
+                &format!("Banco SQLite inicializado em {}", db_path.display()),
+                Some(json!({ "dbPath": db_path.to_string_lossy() })),
+            );
+            Some(Arc::new(instance))
+        }
+        Err(e) => {
+            logger.error(
+                "DB_INIT_FAILED",
+                &format!("Não foi possível abrir o banco SQLite: {}", e),
+                None,
+            );
+            None
+        }
+    };
+
     let shared = Arc::new(SharedState {
         registry: ProviderRegistry::new(),
         logger: Arc::clone(&logger),
+        db,
         config: Mutex::new(initial_cfg.clone()),
         snapshots: Mutex::new(Vec::new()),
         is_fetching: Mutex::new(false),
@@ -469,8 +553,8 @@ fn main() {
     let (init_rgba, iw, ih) = tray_icon_gen::render_tray_rgba(None);
     let mut wb = WindowBuilder::new()
         .with_title(WINDOW_TITLE)
-        .with_inner_size(LogicalSize::new(590.0, 720.0))
-        .with_min_inner_size(LogicalSize::new(480.0, 540.0))
+        .with_inner_size(LogicalSize::new(700.0, 760.0))
+        .with_min_inner_size(LogicalSize::new(520.0, 560.0))
         .with_theme(Some(Theme::Dark))
         .with_visible(!start_minimized);
 
@@ -508,6 +592,42 @@ fn main() {
             std::thread::spawn(move || {
                 let resp = match (method.as_str(), path.as_str()) {
                     ("GET", "/api/state") => json_resp(200, st.state_json()),
+                    ("GET", "/api/history") => {
+                        let range = query_param(&query, "range").unwrap_or_else(|| "7d".into());
+                        let series = query_param(&query, "series");
+                        match st.db {
+                            Some(ref db) => match db.query_history(&range, series.as_deref()) {
+                                Ok(hist) => json_resp(
+                                    200,
+                                    serde_json::to_value(hist)
+                                        .unwrap_or_else(|_| json!({ "ok": false, "error": "Erro de serialização" })),
+                                ),
+                                Err(e) => {
+                                    st.logger.error("DB_QUERY_FAILED", &e, None);
+                                    json_resp(500, json!({ "ok": false, "error": e }))
+                                }
+                            },
+                            None => json_resp(
+                                500,
+                                json!({ "ok": false, "error": "Banco SQLite não está inicializado." }),
+                            ),
+                        }
+                    }
+                    ("POST", "/api/open-db-dir") => {
+                        let db_file = st
+                            .db
+                            .as_ref()
+                            .and_then(|d| d.db_path().map(PathBuf::from))
+                            .unwrap_or_else(|| config::data_dir().join("quota_history.db"));
+                        if db_file.exists() {
+                            let _ = Command::new("explorer.exe")
+                                .arg(format!("/select,{}", db_file.to_string_lossy()))
+                                .spawn();
+                        } else {
+                            let _ = Command::new("explorer.exe").arg(config::data_dir()).spawn();
+                        }
+                        json_resp(200, json!({ "ok": true }))
+                    }
                     ("GET", "/api/logs") => {
                         let limit = query
                             .split('&')
@@ -781,6 +901,14 @@ fn main() {
                     window.set_focus();
                     let _ = webview.evaluate_script(
                         "if(window.__refreshFromNative) window.__refreshFromNative();",
+                    );
+                }
+                ID_OPEN_CHARTS => {
+                    window.set_minimized(false);
+                    window.set_visible(true);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "if(window.__openTab) window.__openTab('charts'); else if(window.__refreshFromNative) window.__refreshFromNative();",
                     );
                 }
                 ID_REFRESH_NOW => {

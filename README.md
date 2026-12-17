@@ -13,7 +13,21 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
   - Controle de som e botão de teste imediato.
 - **Iniciar com o Windows:** toggle direto no menu da tray ou nas configurações (atalho na pasta `Startup` do usuário, sem Admin).
 - **Configuração persistida em:** `%APPDATA%\AIQuotaTray\config.json`
+- **Histórico local em SQLite:** `%APPDATA%\AIQuotaTray\quota_history.db` — cada atualização (automática ou manual) grava automaticamente as quotas e data/hora locais.
+- **Gráficos interativos de uso (`📈 Gráficos`):**
+  - **Uso por Horário do Dia (00h–23h):** barras com gradiente térmico para identificar rapidamente os horários de maior e menor consumo (`Consumo Δ%`, `Média/dia` e `Ocupação %`), com tooltip detalhado ao passar o mouse.
+  - **Evolução da Quota no Tempo:** gráfico de área/linha suave com crosshair interativo para inspecionar valores exatos em horários específicos, alternância entre `% Restante` e `% Usado`, filtros de período (`24h`, `7 dias`, `30 dias`, `Tudo`) e legenda clicável por modelo/janela.
+  - **Mapa de Calor Semanal (Dia × Horário):** visão 7×24 dos períodos de maior concentração de uso ao longo da semana.
 - **Logs rotacionados com data:** `%APPDATA%\AIQuotaTray\logs\app-YYYY-MM-DD.log` (rotação automática por dia e por tamanho de 2 MB, mantendo os últimos 14 arquivos).
+
+## Roadmap / Ideias Futuras
+
+- [ ] **Estatísticas e estimativas de uso com base no histórico SQLite:**
+  - Taxa média de consumo (*burn rate* por hora e por dia da semana).
+  - Previsão estimada de quando os créditos/quotas irão acabar no ritmo atual de uso (antes do próximo reset).
+  - Alertas preditivos (ex.: *"no ritmo atual sua quota de 5h acaba em ~1h 20m"*).
+  - Comparativos entre semanas/dias e exportação do histórico (CSV/JSON).
+- [ ] **Novos conectores de provedores de IA:** Claude Direct, OpenAI / ChatGPT, Cursor e GitHub Copilot.
 
 ## Provedores suportados & como adicionar novos conectores
 
