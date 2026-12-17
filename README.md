@@ -13,7 +13,7 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
   - Controle de som e botão de teste imediato.
 - **Iniciar com o Windows:** toggle direto no menu da tray ou nas configurações (atalho na pasta `Startup` do usuário, sem Admin).
 - **Configuração persistida em:** `%APPDATA%\AIQuotaTray\config.json`
-- **Histórico local em SQLite:** `%APPDATA%\AIQuotaTray\quota_history.db` — cada atualização (automática ou manual) grava automaticamente as quotas e data/hora locais.
+- **Histórico local em SQLite:** `%APPDATA%\AIQuotaTray\quota_history.db` — cada atualização (automática ou manual) grava automaticamente as quotas e data/hora locais. Também é possível importar histórico de logs antigos com `.\scripts\import-logs-to-db.ps1` (idempotente, sem duplicar registros).
 - **Gráficos interativos de uso (`📈 Gráficos`):**
   - **Uso por Horário do Dia (00h–23h):** barras com gradiente térmico para identificar rapidamente os horários de maior e menor consumo (`Consumo Δ%`, `Média/dia` e `Ocupação %`), com tooltip detalhado ao passar o mouse.
   - **Evolução da Quota no Tempo:** gráfico de área/linha suave com crosshair interativo para inspecionar valores exatos em horários específicos, alternância entre `% Restante` e `% Usado`, filtros de período (`24h`, `7 dias`, `30 dias`, `Tudo`) e legenda clicável por modelo/janela.
