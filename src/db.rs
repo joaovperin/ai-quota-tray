@@ -149,12 +149,16 @@ fn make_short_label(group_name: &str, window: &str, bucket_name: &str) -> String
         .replace(" Models", "")
         .replace(" models", "")
         .replace("Claude and GPT", "Claude/GPT");
-    let short_win = match window {
-        "5h" => "5h",
-        "weekly" => "Semanal",
-        "daily" => "Diário",
-        "monthly" => "Mensal",
-        _ => bucket_name,
+    let short_win = if bucket_name.contains('•') {
+        bucket_name
+    } else {
+        match window {
+            "5h" => "5h",
+            "weekly" => "Semanal",
+            "daily" => "Diário",
+            "monthly" => "Mensal",
+            _ => bucket_name,
+        }
     };
     format!("{} • {}", short_group.trim(), short_win)
 }

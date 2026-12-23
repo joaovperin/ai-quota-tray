@@ -143,6 +143,18 @@ impl QuotaProvider for AntigravityProvider {
         true
     }
 
+    fn path_label(&self) -> Option<&'static str> {
+        Some("Caminho customizado do CLI `agy.exe` (opcional — vazio detecta automaticamente)")
+    }
+
+    fn path_placeholder(&self) -> Option<&'static str> {
+        Some("Automático (agy.exe)")
+    }
+
+    fn uses_cli_exec(&self) -> bool {
+        true
+    }
+
     fn fetch(&self, cfg: &ProviderConfig, strategy: ExecStrategy) -> Result<Vec<QuotaGroup>, String> {
         let bin = Self::resolve_agy_binary(cfg);
         let output = run_hidden_command_with_strategy(&bin, &["usage", "--json"], 45_000, strategy)?;

@@ -27,14 +27,16 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
   - Previsão estimada de quando os créditos/quotas irão acabar no ritmo atual de uso (antes do próximo reset).
   - Alertas preditivos (ex.: *"no ritmo atual sua quota de 5h acaba em ~1h 20m"*).
   - Comparativos entre semanas/dias e exportação do histórico (CSV/JSON).
-- [ ] **Novos conectores de provedores de IA:** Claude Direct, OpenAI / ChatGPT, Cursor e GitHub Copilot.
+- [ ] **Novos conectores de provedores de IA:** Cursor e GitHub Copilot.
 
 ## Provedores suportados & como adicionar novos conectores
 
 Atualmente inclui:
-- **Google Antigravity** (`src/providers/antigravity.rs`) — usa o comando oficial `agy usage --json`.
+- **Google Antigravity** (`src/providers/antigravity.rs`) — usa o comando oficial `agy usage --json` (ativo por padrão).
+- **OpenAI Codex (ChatGPT)** (`src/providers/codex.rs`) — lê `~/.codex/auth.json` (ou `%CODEX_HOME%\auth.json`) em modo **read-only** (seguro para rodar em paralelo com Orca/multi-agents sem rotacionar `refresh_token`) e consulta `https://chatgpt.com/backend-api/wham/usage` via WinHTTP nativo (ativo por padrão). Suporta janelas de 5h, semanal, limites adicionais (ex.: Spark), Code Review e plano (Team/Plus/Pro).
+- **Claude Code (Anthropic)** (`src/providers/claude_code.rs`) — pronto para uso via `~/.claude/.credentials.json` (ou `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_OAUTH_TOKEN`) consultando `https://api.anthropic.com/api/oauth/usage` em modo read-only (desativado por padrão; ative com 1 clique no painel ou nas Configurações quando usar Claude Code).
 
-Para adicionar um novo provedor no futuro (ex: **Claude Direct**, **OpenAI / ChatGPT**, **Cursor**, **Copilot**):
+Para adicionar um novo provedor no futuro (ex: **Cursor**, **Copilot**):
 1. Crie `src/providers/<provedor>.rs` implementando a trait `QuotaProvider` definida em `src/providers/mod.rs`.
 2. Registre o conector em `ProviderRegistry::new()` (`src/providers/mod.rs`).
 

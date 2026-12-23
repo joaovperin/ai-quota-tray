@@ -54,7 +54,9 @@ fn default_true() -> bool {
 }
 fn default_providers() -> HashMap<String, ProviderConfig> {
     let mut map = HashMap::new();
-    map.insert("antigravity".to_string(), ProviderConfig::default());
+    map.insert("antigravity".to_string(), ProviderConfig::with_enabled(true));
+    map.insert("codex".to_string(), ProviderConfig::with_enabled(true));
+    map.insert("claude_code".to_string(), ProviderConfig::with_enabled(false));
     map
 }
 
@@ -102,10 +104,16 @@ pub fn load_config() -> AppConfig {
         .and_then(|s| serde_json::from_str::<AppConfig>(s.trim_start_matches('\u{feff}')).ok())
         .unwrap_or_default();
 
-    // Garante que antigravity exista no mapa de provedores
+    // Garante que todos os provedores registrados existam no mapa de provedores
     cfg.providers
         .entry("antigravity".to_string())
-        .or_insert_with(ProviderConfig::default);
+        .or_insert_with(|| ProviderConfig::with_enabled(true));
+    cfg.providers
+        .entry("codex".to_string())
+        .or_insert_with(|| ProviderConfig::with_enabled(true));
+    cfg.providers
+        .entry("claude_code".to_string())
+        .or_insert_with(|| ProviderConfig::with_enabled(false));
 
     if !path.exists() {
         let _ = save_config(&cfg);

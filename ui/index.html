@@ -99,7 +99,19 @@
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 10px; padding: 12px; margin-top: 10px;
     }
-    .group-name { font-size: 0.9rem; font-weight: 700; margin-bottom: 8px; }
+    .group-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+    }
+    .group-name { font-size: 0.9rem; font-weight: 700; }
+    .group-meta-pill {
+      font-size: 0.72rem; font-weight: 600; color: var(--cyan);
+      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 999px; padding: 2px 8px;
+    }
+    .card.card-disabled {
+      opacity: 0.78; border-style: dashed;
+    }
     .bucket { margin-top: 9px; }
     .bucket:first-of-type { margin-top: 0; }
     .bucket-row {
@@ -408,13 +420,14 @@
     <div id="providersContainer">
       <div class="card loading-card">
         <div class="spinner"></div>
-        <span>Consultando quota via <code>agy usage --json</code> (leva ~3–8 segundos)...</span>
+        <span>Consultando conectores ativos (Antigravity, OpenAI Codex)...</span>
       </div>
     </div>
     <div class="future-note">
-      <strong>🔌 Arquitetura Multi-Provider:</strong> pronto para adicionar novos conectores
-      (Claude Direct, OpenAI / ChatGPT, Cursor, Copilot) em <code>src/providers/</code> —
-      todos herdam automaticamente o ícone na bandeja, histórico SQLite, gráficos, alertas e logs.
+      <strong>🔌 Conectores integrados:</strong> <strong>Google Antigravity</strong> (CLI <code>agy</code>),
+      <strong>OpenAI Codex</strong> (<code>~/.codex/auth.json</code>, leitura segura para multi-agents/Orca) e
+      <strong>Claude Code</strong> (<code>~/.claude/.credentials.json</code>, pronto para ativar quando usar).
+      Todos compartilham bandeja, histórico SQLite, gráficos e alertas.
     </div>
   </section>
 
@@ -498,8 +511,8 @@
     <div class="card">
       <div class="section-title">🖥️ Execução Oculta do CLI (Anti-Flash de Terminal)</div>
       <div class="provider-sub">
-        Escolha em tempo real qual abordagem Win32 usar ao rodar <code>agy usage --json</code>.
-        Clicar já ativa na hora — use o botão de teste para comparar qual elimina o piscar do terminal.
+        Escolha em tempo real qual abordagem Win32 usar em conectores baseados em CLI (<code>agy usage --json</code>).
+        Conectores via API direta (Codex e Claude Code) usam WinHTTP nativo sem abrir terminal.
       </div>
       <div class="strategy-grid" id="execStrategyGrid"></div>
       <div class="strategy-footer">
@@ -667,7 +680,7 @@
         wrap.innerHTML = `
           <div class="card loading-card">
             <div class="spinner"></div>
-            <span>Consultando quota via <code>agy usage --json</code> (leva ~3–8 segundos)...</span>
+            <span>Consultando conectores ativos (Antigravity, OpenAI Codex)...</span>
           </div>
         `;
         return;
@@ -679,10 +692,14 @@
 
       wrap.innerHTML = snaps.map(s => {
         const statusBadge = !s.enabled
-          ? '<span class="badge">Desativado</span>'
+          ? '<span class="badge">Pronto • Desativado</span>'
           : s.ok
             ? '<span class="badge badge-ok">Online</span>'
             : '<span class="badge badge-err">Erro</span>';
+
+        const enableBtn = !s.enabled
+          ? `<button class="btn btn-primary btn-sm" onclick="toggleProvider('${esc(s.providerId)}', true)">⚡ Ativar</button>`
+          : '';
 
         const webBtn = s.settingsUrl
           ? `<button class="btn btn-sm" onclick="openUrl('${esc(s.settingsUrl)}')">🌐 Web</button>`
@@ -690,13 +707,16 @@
 
         let bodyHtml = '';
         if (!s.enabled) {
-          bodyHtml = '<p class="provider-sub">Conector desativado nas Configurações.</p>';
+          bodyHtml = '<p class="provider-sub">Conector pronto para uso. Clique em <strong>⚡ Ativar</strong> acima (ou ative nas Configurações) quando quiser monitorar este provedor.</p>';
         } else if (!s.ok) {
           bodyHtml = `<div class="err-box">${esc(s.error || 'Erro desconhecido ao consultar quota.')}</div>`;
         } else {
           bodyHtml = (s.groups || []).map(g => `
             <div class="group-block">
-              <div class="group-name">${esc(g.name)}</div>
+              <div class="group-head">
+                <div class="group-name">${esc(g.name)}</div>
+                ${g.description ? `<span class="group-meta-pill">${esc(g.description)}</span>` : ''}
+              </div>
               ${(g.buckets || []).map(b => `
                 <div class="bucket">
                   <div class="bucket-row">
@@ -717,7 +737,7 @@
         }
 
         return `
-          <div class="card">
+          <div class="card ${!s.enabled ? 'card-disabled' : ''}">
             <div class="provider-head">
               <div>
                 <div class="provider-title">${esc(s.providerName)}</div>
@@ -725,6 +745,7 @@
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 ${statusBadge}
+                ${enableBtn}
                 ${webBtn}
               </div>
             </div>
@@ -757,9 +778,11 @@
 
       const list = document.getElementById('providerSettingsList');
       list.innerHTML = (currentState.registeredProviders || []).map(p => {
-        const pcfg = (cfg.providers && cfg.providers[p.id]) || { enabled: true, cliPath: '' };
+        const pcfg = (cfg.providers && cfg.providers[p.id]) || { enabled: p.defaultEnabled ?? true, cliPath: '' };
+        const pathLabel = p.pathLabel || 'Caminho customizado (opcional — vazio detecta automaticamente)';
+        const pathPlaceholder = p.pathPlaceholder || 'Automático';
         return `
-          <div style="padding:8px 0;border-bottom:1px solid var(--border);">
+          <div style="padding:10px 0;border-bottom:1px solid var(--border);">
             <div class="toggle-row" style="border-bottom:none;padding:0;">
               <div>
                 <strong>${esc(p.displayName)}</strong>
@@ -769,8 +792,8 @@
             </div>
             ${p.supportsCliPath ? `
               <div class="field" style="margin-top:8px;margin-bottom:0;">
-                <label>Caminho customizado do CLI (opcional — vazio detecta automaticamente)</label>
-                <input type="text" data-prov-cli="${esc(p.id)}" value="${esc(pcfg.cliPath || '')}" placeholder="Automático (agy.exe)" />
+                <label>${esc(pathLabel)}</label>
+                <input type="text" data-prov-cli="${esc(p.id)}" value="${esc(pcfg.cliPath || '')}" placeholder="${esc(pathPlaceholder)}" />
               </div>
             ` : ''}
           </div>
@@ -897,6 +920,19 @@
 
     async function openUrl(url) {
       await api('/api/open-url', 'POST', { url });
+    }
+
+    async function toggleProvider(providerId, enabled) {
+      showToast(enabled ? '⏳ Ativando e consultando conector...' : 'Desativando conector...');
+      const res = await api('/api/provider/toggle', 'POST', { providerId, enabled });
+      if (res && res.ok) {
+        currentState = res;
+        renderDashboard();
+        renderSettings();
+        showToast(enabled ? '✓ Conector ativado e consultado!' : 'Conector desativado.');
+      } else {
+        showToast('Erro ao alternar conector: ' + (res?.error || 'desconhecido'));
+      }
     }
 
     // ==================== GRÁFICOS DE USO (SQLite) ====================

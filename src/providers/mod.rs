@@ -1,4 +1,6 @@
 pub mod antigravity;
+pub mod claude_code;
+pub mod codex;
 
 use crate::hidden_exec::ExecStrategy;
 use chrono::{DateTime, Local, Utc};
@@ -22,6 +24,16 @@ pub struct ProviderConfig {
 
 fn default_true() -> bool {
     true
+}
+
+impl ProviderConfig {
+    pub fn with_enabled(enabled: bool) -> Self {
+        Self {
+            enabled,
+            cli_path: String::new(),
+            extra: HashMap::new(),
+        }
+    }
 }
 
 impl Default for ProviderConfig {
@@ -87,20 +99,36 @@ pub struct ProviderInfo {
     pub display_name: String,
     pub description: String,
     pub settings_url: Option<String>,
+    pub default_enabled: bool,
     pub supports_cli_path: bool,
+    pub path_label: Option<String>,
+    pub path_placeholder: Option<String>,
+    pub uses_cli_exec: bool,
 }
 
 /// Contrato genérico para conectores de provedores de IA.
 ///
-/// Para adicionar um novo provedor no futuro (ex: Claude Direct, OpenAI/ChatGPT,
-/// GitHub Copilot, Cursor), basta implementar esta trait em `src/providers/<nome>.rs`
+/// Para adicionar um novo provedor no futuro (ex: GitHub Copilot, Cursor),
+/// basta implementar esta trait em `src/providers/<nome>.rs`
 /// e registrá-lo em `ProviderRegistry::new()`.
 pub trait QuotaProvider: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn settings_url(&self) -> Option<&'static str>;
+    fn default_enabled(&self) -> bool {
+        true
+    }
     fn supports_cli_path(&self) -> bool {
+        false
+    }
+    fn path_label(&self) -> Option<&'static str> {
+        None
+    }
+    fn path_placeholder(&self) -> Option<&'static str> {
+        None
+    }
+    fn uses_cli_exec(&self) -> bool {
         false
     }
     fn fetch(&self, cfg: &ProviderConfig, strategy: ExecStrategy) -> Result<Vec<QuotaGroup>, String>;
@@ -115,9 +143,8 @@ impl ProviderRegistry {
         Self {
             providers: vec![
                 Box::new(antigravity::AntigravityProvider),
-                // Futuros conectores entram aqui:
-                // Box::new(claude::ClaudeProvider),
-                // Box::new(openai::OpenAiProvider),
+                Box::new(codex::CodexProvider),
+                Box::new(claude_code::ClaudeCodeProvider),
             ],
         }
     }
@@ -130,7 +157,11 @@ impl ProviderRegistry {
                 display_name: p.display_name().to_string(),
                 description: p.description().to_string(),
                 settings_url: p.settings_url().map(String::from),
+                default_enabled: p.default_enabled(),
                 supports_cli_path: p.supports_cli_path(),
+                path_label: p.path_label().map(String::from),
+                path_placeholder: p.path_placeholder().map(String::from),
+                uses_cli_exec: p.uses_cli_exec(),
             })
             .collect()
     }
@@ -138,6 +169,21 @@ impl ProviderRegistry {
     pub fn providers(&self) -> &[Box<dyn QuotaProvider>] {
         &self.providers
     }
+}
+
+/// Formata um timestamp Unix (segundos UTC) em texto amigável no fuso local (PT-BR).
+pub fn format_reset_epoch(epoch_secs: Option<i64>) -> (Option<String>, String) {
+    let Some(secs) = epoch_secs else {
+        return (None, "Sem uso recente".into());
+    };
+    if secs <= 0 {
+        return (None, "Sem uso nesta janela".into());
+    }
+    let Some(dt_utc) = DateTime::<Utc>::from_timestamp(secs, 0) else {
+        return (None, "Sem uso recente".into());
+    };
+    let iso = dt_utc.to_rfc3339();
+    format_reset_time(Some(&iso))
 }
 
 /// Formata um timestamp ISO-8601 de reset em texto amigável no fuso local (PT-BR).

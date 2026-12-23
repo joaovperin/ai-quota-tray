@@ -1,6 +1,6 @@
 [package]
 name = "ai-quota-tray"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Monitor leve de quota de IA na bandeja do Windows com arquitetura extensível de conectores"
 
@@ -20,6 +20,7 @@ chrono = { version = "0.4", features = ["serde"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",

@@ -4,6 +4,7 @@ mod autostart;
 mod config;
 mod db;
 mod hidden_exec;
+mod http_client;
 mod logger;
 mod notifier;
 mod providers;
@@ -48,7 +49,7 @@ const ID_REFRESH_NOW: &str = "refresh_now";
 const ID_TOGGLE_NOTIF: &str = "toggle_notif";
 const ID_TEST_TOAST: &str = "test_toast";
 const ID_TOGGLE_AUTOSTART: &str = "toggle_autostart";
-const ID_OPEN_WEB: &str = "open_web";
+const ID_OPEN_WEB_PREFIX: &str = "open_web:";
 const ID_OPEN_LOGS: &str = "open_logs";
 const ID_QUIT: &str = "quit";
 
@@ -94,112 +95,140 @@ impl SharedState {
         let now_utc = Utc::now().to_rfc3339();
         let now_local = Local::now().format("%H:%M:%S").to_string();
 
-        let mut snaps = Vec::new();
-        for provider in self.registry.providers() {
-            let pcfg = cfg
-                .providers
-                .get(provider.id())
-                .cloned()
-                .unwrap_or_else(ProviderConfig::default);
+        let strategy = cfg.cli_exec_strategy;
+        let providers = self.registry.providers();
+        let snaps: Vec<ProviderSnapshot> = std::thread::scope(|scope| {
+            let handles: Vec<_> = providers
+                .iter()
+                .map(|provider| {
+                    let pcfg = cfg
+                        .providers
+                        .get(provider.id())
+                        .cloned()
+                        .unwrap_or_else(|| ProviderConfig::with_enabled(provider.default_enabled()));
+                    let now_utc = now_utc.clone();
+                    let now_local = now_local.clone();
+                    let logger = Arc::clone(&self.logger);
 
-            if !pcfg.enabled {
-                snaps.push(ProviderSnapshot {
-                    provider_id: provider.id().to_string(),
-                    provider_name: provider.display_name().to_string(),
-                    provider_description: provider.description().to_string(),
-                    settings_url: provider.settings_url().map(String::from),
-                    enabled: false,
-                    ok: true,
-                    error: None,
-                    fetched_at_iso: now_utc.clone(),
-                    fetched_at_local: now_local.clone(),
-                    groups: vec![],
-                });
-                continue;
-            }
+                    scope.spawn(move || {
+                        if !pcfg.enabled {
+                            return ProviderSnapshot {
+                                provider_id: provider.id().to_string(),
+                                provider_name: provider.display_name().to_string(),
+                                provider_description: provider.description().to_string(),
+                                settings_url: provider.settings_url().map(String::from),
+                                enabled: false,
+                                ok: true,
+                                error: None,
+                                fetched_at_iso: now_utc,
+                                fetched_at_local: now_local,
+                                groups: vec![],
+                            };
+                        }
 
-            let t0 = Instant::now();
-            let strategy = cfg.cli_exec_strategy;
-            self.logger.info(
-                "PROVIDER_FETCH_START",
-                &format!(
-                    "Consultando quota em \"{}\" [modo: {}]...",
-                    provider.display_name(),
-                    strategy.display_name()
-                ),
-                Some(json!({ "provider": provider.id(), "execStrategy": strategy.as_str() })),
-            );
+                        let t0 = Instant::now();
+                        let mode_label = if provider.uses_cli_exec() {
+                            strategy.display_name()
+                        } else {
+                            "HTTPS API"
+                        };
+                        let mode_key = if provider.uses_cli_exec() {
+                            strategy.as_str()
+                        } else {
+                            "https_api"
+                        };
 
-            match provider.fetch(&pcfg, strategy) {
-                Ok(groups) => {
-                    let elapsed_ms = t0.elapsed().as_millis();
-                    let summary: Vec<String> = groups
-                        .iter()
-                        .flat_map(|g| {
-                            g.buckets
-                                .iter()
-                                .map(move |b| format!("{} ({}): {}%", g.name, b.window, b.remaining_percent))
-                        })
-                        .collect();
-                    self.logger.info(
-                        "PROVIDER_FETCH_OK",
-                        &format!(
-                            "\"{}\" respondeu em {} ms [{}]: {}",
-                            provider.display_name(),
-                            elapsed_ms,
-                            strategy.display_name(),
-                            summary.join(" | ")
-                        ),
-                        Some(json!({
-                            "provider": provider.id(),
-                            "durationMs": elapsed_ms,
-                            "execStrategy": strategy.as_str()
-                        })),
-                    );
-                    snaps.push(ProviderSnapshot {
-                        provider_id: provider.id().to_string(),
-                        provider_name: provider.display_name().to_string(),
-                        provider_description: provider.description().to_string(),
-                        settings_url: provider.settings_url().map(String::from),
-                        enabled: true,
-                        ok: true,
-                        error: None,
-                        fetched_at_iso: now_utc.clone(),
-                        fetched_at_local: now_local.clone(),
-                        groups,
-                    });
-                }
-                Err(err) => {
-                    let elapsed_ms = t0.elapsed().as_millis();
-                    self.logger.error(
-                        "PROVIDER_FETCH_FAILED",
-                        &format!(
-                            "Falha ao consultar \"{}\" [{}]: {}",
-                            provider.display_name(),
-                            strategy.display_name(),
-                            err
-                        ),
-                        Some(json!({
-                            "provider": provider.id(),
-                            "durationMs": elapsed_ms,
-                            "execStrategy": strategy.as_str()
-                        })),
-                    );
-                    snaps.push(ProviderSnapshot {
-                        provider_id: provider.id().to_string(),
-                        provider_name: provider.display_name().to_string(),
-                        provider_description: provider.description().to_string(),
-                        settings_url: provider.settings_url().map(String::from),
-                        enabled: true,
-                        ok: false,
-                        error: Some(err),
-                        fetched_at_iso: now_utc.clone(),
-                        fetched_at_local: now_local.clone(),
-                        groups: vec![],
-                    });
-                }
-            }
-        }
+                        logger.info(
+                            "PROVIDER_FETCH_START",
+                            &format!(
+                                "Consultando quota em \"{}\" [modo: {}]...",
+                                provider.display_name(),
+                                mode_label
+                            ),
+                            Some(json!({ "provider": provider.id(), "execStrategy": mode_key })),
+                        );
+
+                        match provider.fetch(&pcfg, strategy) {
+                            Ok(groups) => {
+                                let elapsed_ms = t0.elapsed().as_millis();
+                                let summary: Vec<String> = groups
+                                    .iter()
+                                    .flat_map(|g| {
+                                        g.buckets.iter().map(move |b| {
+                                            format!(
+                                                "{} ({}): {}%",
+                                                g.name, b.window, b.remaining_percent
+                                            )
+                                        })
+                                    })
+                                    .collect();
+                                logger.info(
+                                    "PROVIDER_FETCH_OK",
+                                    &format!(
+                                        "\"{}\" respondeu em {} ms [{}]: {}",
+                                        provider.display_name(),
+                                        elapsed_ms,
+                                        mode_label,
+                                        summary.join(" | ")
+                                    ),
+                                    Some(json!({
+                                        "provider": provider.id(),
+                                        "durationMs": elapsed_ms,
+                                        "execStrategy": mode_key
+                                    })),
+                                );
+                                ProviderSnapshot {
+                                    provider_id: provider.id().to_string(),
+                                    provider_name: provider.display_name().to_string(),
+                                    provider_description: provider.description().to_string(),
+                                    settings_url: provider.settings_url().map(String::from),
+                                    enabled: true,
+                                    ok: true,
+                                    error: None,
+                                    fetched_at_iso: now_utc,
+                                    fetched_at_local: now_local,
+                                    groups,
+                                }
+                            }
+                            Err(err) => {
+                                let elapsed_ms = t0.elapsed().as_millis();
+                                logger.error(
+                                    "PROVIDER_FETCH_FAILED",
+                                    &format!(
+                                        "Falha ao consultar \"{}\" [{}]: {}",
+                                        provider.display_name(),
+                                        mode_label,
+                                        err
+                                    ),
+                                    Some(json!({
+                                        "provider": provider.id(),
+                                        "durationMs": elapsed_ms,
+                                        "execStrategy": mode_key
+                                    })),
+                                );
+                                ProviderSnapshot {
+                                    provider_id: provider.id().to_string(),
+                                    provider_name: provider.display_name().to_string(),
+                                    provider_description: provider.description().to_string(),
+                                    settings_url: provider.settings_url().map(String::from),
+                                    enabled: true,
+                                    ok: false,
+                                    error: Some(err),
+                                    fetched_at_iso: now_utc,
+                                    fetched_at_local: now_local,
+                                    groups: vec![],
+                                }
+                            }
+                        }
+                    })
+                })
+                .collect();
+
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .collect()
+        });
 
         {
             let mut guard = self.snapshots.lock().unwrap_or_else(|e| e.into_inner());
@@ -281,23 +310,42 @@ fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
     if snaps.is_empty() {
         return "AI Quota Tray - Consultando...".into();
     }
-    let mut lines = vec!["AI Quota Tray".to_string()];
+    let updated_at = snaps
+        .iter()
+        .find(|s| s.enabled)
+        .map(|s| s.fetched_at_local.as_str())
+        .unwrap_or("");
+    let header = if updated_at.len() >= 5 {
+        format!("AI Quota Tray ({})", &updated_at[..5])
+    } else {
+        "AI Quota Tray".to_string()
+    };
+    let mut lines = vec![header];
     for s in snaps {
         if !s.enabled {
             continue;
         }
         if !s.ok {
-            lines.push(format!("{}: Erro ao consultar", s.provider_name));
+            let short_prov = match s.provider_id.as_str() {
+                "antigravity" => "AGY",
+                "codex" => "Codex",
+                "claude_code" => "Claude",
+                _ => &s.provider_name,
+            };
+            lines.push(format!("{}: Erro", short_prov));
             continue;
         }
         for g in &s.groups {
             let parts: Vec<String> = g
                 .buckets
                 .iter()
+                .take(2)
                 .map(|b| {
                     let w = match b.window.as_str() {
                         "5h" => "5h",
                         "weekly" => "Sem",
+                        "daily" => "Dia",
+                        "monthly" => "Mês",
                         o => o,
                     };
                     format!("{} {}%", w, b.remaining_percent)
@@ -308,11 +356,11 @@ fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
                     .name
                     .replace(" Models", "")
                     .replace(" models", "")
-                    .replace("Claude and GPT", "Claude/GPT");
+                    .replace("Claude and GPT", "AGY 3P")
+                    .replace("Claude Code", "Claude");
                 lines.push(format!("{}: {}", short_group, parts.join(" | ")));
             }
         }
-        lines.push(format!("Atualizado: {}", s.fetched_at_local));
     }
     let full = lines.join("\n");
     full.chars().take(125).collect()
@@ -389,12 +437,15 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
         true,
         None,
     ));
-    let _ = menu.append(&MenuItem::with_id(
-        ID_OPEN_WEB,
-        "🌐 Abrir Antigravity Settings (Web)",
-        true,
-        None,
-    ));
+    for s in snaps {
+        if s.enabled {
+            if s.settings_url.is_some() {
+                let id = format!("{}{}", ID_OPEN_WEB_PREFIX, s.provider_id);
+                let label = format!("🌐 Abrir Web: {}", s.provider_name);
+                let _ = menu.append(&MenuItem::with_id(id, &label, true, None));
+            }
+        }
+    }
     let _ = menu.append(&MenuItem::with_id(
         ID_OPEN_LOGS,
         "📋 Abrir Pasta de Logs",
@@ -754,6 +805,49 @@ fn main() {
                             Err(e) => json_resp(400, json!({ "ok": false, "error": e.to_string() })),
                         }
                     }
+                    ("POST", "/api/provider/toggle") => match serde_json::from_slice::<Value>(&body) {
+                        Ok(v) => {
+                            let pid = v.get("providerId").and_then(|x| x.as_str()).unwrap_or("").trim();
+                            let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+                            let known = st.registry.providers().iter().any(|p| p.id() == pid);
+                            if !known {
+                                json_resp(404, json!({ "ok": false, "error": "Provedor não encontrado" }))
+                            } else {
+                                let mut next_cfg =
+                                    st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                let entry = next_cfg
+                                    .providers
+                                    .entry(pid.to_string())
+                                    .or_insert_with(|| ProviderConfig::with_enabled(enabled));
+                                entry.enabled = enabled;
+                                if let Err(e) = config::save_config(&next_cfg) {
+                                    st.logger.error("CONFIG_SAVE_FAILED", &e, None);
+                                    return responder.respond(json_resp(
+                                        500,
+                                        json!({ "ok": false, "error": e }),
+                                    ));
+                                }
+                                {
+                                    let mut guard =
+                                        st.config.lock().unwrap_or_else(|e| e.into_inner());
+                                    *guard = next_cfg;
+                                }
+                                st.logger.info(
+                                    "PROVIDER_TOGGLED",
+                                    &format!(
+                                        "Conector \"{}\" {}.",
+                                        pid,
+                                        if enabled { "ativado" } else { "desativado" }
+                                    ),
+                                    Some(json!({ "provider": pid, "enabled": enabled })),
+                                );
+                                let _ = st.proxy.send_event(UserEvent::ConfigChanged);
+                                st.fetch_all();
+                                json_resp(200, st.state_json())
+                            }
+                        }
+                        Err(e) => json_resp(400, json!({ "ok": false, "error": e.to_string() })),
+                    },
                     ("POST", "/api/config") => match serde_json::from_slice::<AppConfig>(&body) {
                         Ok(next_cfg) => {
                             if let Err(e) = config::save_config(&next_cfg) {
@@ -955,11 +1049,6 @@ fn main() {
                         shared.logger.error("OPEN_STARTUP_FAILED", &e, None);
                     }
                 }
-                ID_OPEN_WEB => {
-                    open_external_url(
-                        "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=General",
-                    );
-                }
                 ID_OPEN_LOGS => {
                     let _ = Command::new("explorer.exe")
                         .arg(shared.logger.log_dir_path())
@@ -970,7 +1059,19 @@ fn main() {
                     tray = None;
                     *control_flow = ControlFlow::Exit;
                 }
-                _ => {}
+                other => {
+                    if let Some(pid) = other.strip_prefix(ID_OPEN_WEB_PREFIX) {
+                        if let Some(url) = shared
+                            .registry
+                            .providers()
+                            .iter()
+                            .find(|p| p.id() == pid)
+                            .and_then(|p| p.settings_url())
+                        {
+                            open_external_url(url);
+                        }
+                    }
+                }
             },
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
