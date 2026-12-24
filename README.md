@@ -14,6 +14,7 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
   - Controle de som e botão de teste imediato.
 - **Iniciar com o Windows:** toggle direto no menu da tray ou nas configurações (atalho na pasta `Startup` do usuário, sem Admin).
 - **Configuração persistida em:** `%APPDATA%\AIQuotaTray\config.json`
+- **Atualizador:** consulta as releases estáveis do GitHub a cada 24 horas enquanto o app está aberto. Em **Configurações → Atualizações do aplicativo**, use **Verificar agora** ou **Baixar e atualizar**. A instalação valida o SHA-256, a versão e a assinatura Authenticode do certificado de release confiável no Windows. O aplicativo reinicia após substituir o executável.
 - **Histórico local em SQLite:** `%APPDATA%\AIQuotaTray\quota_history.db` — cada atualização (automática ou manual) grava automaticamente as quotas e data/hora locais. Também é possível importar histórico de logs antigos com `.\scripts\import-logs-to-db.ps1` (idempotente, sem duplicar registros).
 - **Gráficos interativos de uso (`📈 Gráficos`):**
   - Selecione um provedor, uma conta ou veja o resumo geral. Os filtros se aplicam aos três gráficos.
@@ -49,6 +50,8 @@ Para adicionar um novo provedor no futuro (ex: **Cursor**, **Copilot**):
 O ícone da tray, menu, painel visual, alertas de limite baixo, detecção de reset e configurações passam a funcionar automaticamente para o novo conector!
 
 ## Compilar
+
+Para publicar uma atualização compatível com o atualizador, gere o executável com `scripts/build-release-signed.ps1`, usando o mesmo certificado de release, e anexe `AI Quota Tray.exe` à release estável do GitHub.
 
 ```bash
 cargo build --release

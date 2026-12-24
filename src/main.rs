@@ -10,6 +10,7 @@ mod notifier;
 mod providers;
 mod single_instance;
 mod tray_icon_gen;
+mod updater;
 
 use chrono::{Local, Utc};
 use config::AppConfig;
@@ -60,6 +61,8 @@ enum UserEvent {
     HidePanel,
     MenuAction(String),
     ConfigChanged,
+    UpdateChanged,
+    RestartForUpdate,
 }
 
 struct SharedState {
@@ -70,11 +73,90 @@ struct SharedState {
     snapshots: Mutex<Vec<ProviderSnapshot>>,
     is_fetching: Mutex<bool>,
     tracker: Mutex<NotificationTracker>,
+    updater: Mutex<updater::Updater>,
     wake_signal: (Mutex<u64>, Condvar),
     proxy: EventLoopProxy<UserEvent>,
 }
 
 impl SharedState {
+    fn update_json(&self) -> Value {
+        let state = self.updater.lock().unwrap_or_else(|e| e.into_inner());
+        json!({ "ok": true, "currentVersion": env!("CARGO_PKG_VERSION"), "update": &*state })
+    }
+
+    fn check_updates(&self, manual: bool) {
+        {
+            let mut state = self.updater.lock().unwrap_or_else(|e| e.into_inner());
+            if state.busy || (!manual && !state.daily_check_due()) {
+                return;
+            }
+            state.busy = true;
+            state.error = None;
+        }
+        let _ = self.proxy.send_event(UserEvent::UpdateChanged);
+        let result = updater::check();
+        let notice = {
+            let mut state = self.updater.lock().unwrap_or_else(|e| e.into_inner());
+            state.busy = false;
+            state.checked_at = Some(Utc::now().timestamp());
+            match result {
+                Ok(available) => {
+                    let notice = available.as_ref().map(|release| &release.version)
+                        .filter(|version| state.notified.as_ref() != Some(*version)).cloned();
+                    if let Some(ref version) = notice {
+                        state.notified = Some(version.clone());
+                        self.logger.info("UPDATE_AVAILABLE", &format!("Versão {version} disponível."), None);
+                    }
+                    state.available = available;
+                    notice
+                }
+                Err(error) => {
+                    self.logger.warn("UPDATE_CHECK_FAILED", &error, None);
+                    state.error = Some(error);
+                    None
+                }
+            }
+        };
+        let _ = self.proxy.send_event(UserEvent::UpdateChanged);
+        if let Some(version) = notice {
+            let cfg = self.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if cfg.notifications_enabled && !manual {
+                let _ = send_toast(&self.logger, "Atualização do AI Quota Tray",
+                    &format!("A versão {version} está disponível."),
+                    Some("Abra Configurações para baixar e instalar."), cfg.notify_sound, None);
+            }
+        }
+    }
+
+    fn install_update(&self) {
+        let release = {
+            let mut state = self.updater.lock().unwrap_or_else(|e| e.into_inner());
+            if state.busy {
+                return;
+            }
+            let Some(release) = state.available.clone().filter(|release| release.installable) else {
+                return;
+            };
+            state.busy = true;
+            state.error = None;
+            release
+        };
+        let _ = self.proxy.send_event(UserEvent::UpdateChanged);
+        match updater::install(&release) {
+            Ok(()) => {
+                self.logger.info("UPDATE_INSTALLING", &format!("Instalando versão {}.", release.version), None);
+                let _ = self.proxy.send_event(UserEvent::RestartForUpdate);
+            }
+            Err(error) => {
+                self.logger.error("UPDATE_INSTALL_FAILED", &error, None);
+                let mut state = self.updater.lock().unwrap_or_else(|e| e.into_inner());
+                state.error = Some(error);
+                state.busy = false;
+            }
+        }
+        let _ = self.proxy.send_event(UserEvent::UpdateChanged);
+    }
+
     fn trigger_poll_now(&self) {
         let (lock, cvar) = &self.wake_signal;
         let mut gen = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -609,6 +691,7 @@ fn main() {
         snapshots: Mutex::new(Vec::new()),
         is_fetching: Mutex::new(false),
         tracker: Mutex::new(NotificationTracker::default()),
+        updater: Mutex::new(updater::Updater::load()),
         wake_signal: (Mutex::new(0), Condvar::new()),
         proxy: proxy.clone(),
     });
@@ -641,6 +724,7 @@ fn main() {
             let path = req.uri().path().to_string();
             let query = req.uri().query().unwrap_or("").to_string();
             let body = req.body().clone();
+            let update_action = req.headers().get("x-aiquota-action").is_some_and(|v| v == "update");
 
             if !path.starts_with("/api/") {
                 let resp = Response::builder()
@@ -657,6 +741,15 @@ fn main() {
             std::thread::spawn(move || {
                 let resp = match (method.as_str(), path.as_str()) {
                     ("GET", "/api/state") => json_resp(200, st.state_json()),
+                    ("GET", "/api/update") => json_resp(200, st.update_json()),
+                    ("POST", "/api/update/check") if update_action => {
+                        st.check_updates(true);
+                        json_resp(200, st.update_json())
+                    }
+                    ("POST", "/api/update/install") if update_action => {
+                        st.install_update();
+                        json_resp(200, st.update_json())
+                    }
                     ("GET", "/api/history") => {
                         let range = query_param(&query, "range").unwrap_or_else(|| "7d".into());
                         let series = query_param(&query, "series");
@@ -951,6 +1044,12 @@ fn main() {
         }
     });
 
+    let update_shared = Arc::clone(&shared);
+    std::thread::spawn(move || loop {
+        update_shared.check_updates(false);
+        std::thread::sleep(Duration::from_secs(60));
+    });
+
     let mut tray: Option<TrayIcon> = None;
 
     event_loop.run(move |event, _target, control_flow| {
@@ -991,6 +1090,10 @@ fn main() {
                     "if(window.__refreshFromNative) window.__refreshFromNative();",
                 );
             }
+            Event::UserEvent(UserEvent::UpdateChanged) => {
+                let _ = webview.evaluate_script("window.refreshUpdater?.();");
+            }
+            Event::UserEvent(UserEvent::RestartForUpdate) => *control_flow = ControlFlow::Exit,
             Event::UserEvent(UserEvent::ConfigChanged) => {
                 if let Some(ref t) = tray {
                     update_tray_visuals(t, &shared);

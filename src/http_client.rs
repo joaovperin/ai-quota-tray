@@ -100,6 +100,17 @@ pub fn get_json(
     headers: &[(&str, &str)],
     timeout_ms: i32,
 ) -> Result<HttpResponse, String> {
+    let (status, bytes) = get_bytes(url, user_agent, headers, timeout_ms, MAX_RESPONSE_BYTES)?;
+    Ok(HttpResponse { status, body: String::from_utf8_lossy(&bytes).into_owned() })
+}
+
+pub fn get_bytes(
+    url: &str,
+    user_agent: &str,
+    headers: &[(&str, &str)],
+    timeout_ms: i32,
+    max_bytes: usize,
+) -> Result<(u16, Vec<u8>), String> {
     let parsed = parse_url(url)?;
     let ua_w = to_wide_null(user_agent);
     let host_w = to_wide_null(parsed.host);
@@ -243,10 +254,10 @@ pub fn get_json(
             if avail == 0 {
                 break;
             }
-            if body_bytes.len().saturating_add(avail as usize) > MAX_RESPONSE_BYTES {
+            if body_bytes.len().saturating_add(avail as usize) > max_bytes {
                 return Err(format!(
                     "Resposta de {} excedeu o limite seguro de {} bytes.",
-                    parsed.host, MAX_RESPONSE_BYTES
+                    parsed.host, max_bytes
                 ));
             }
 
@@ -271,11 +282,7 @@ pub fn get_json(
             body_bytes.extend_from_slice(&chunk[..read as usize]);
         }
 
-        let body = String::from_utf8_lossy(&body_bytes).to_string();
-        Ok(HttpResponse {
-            status: status_code.min(u16::MAX as u32) as u16,
-            body,
-        })
+        Ok((status_code.min(u16::MAX as u32) as u16, body_bytes))
     }
 }
 

@@ -70,6 +70,7 @@
       transition: all 0.14s ease;
     }
     .btn:hover:not(:disabled) { background: #232b47; border-color: rgba(255,255,255,0.28); }
+    .btn[hidden] { display: none; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary {
       background: linear-gradient(135deg, #00e696, #0ea5e9);
@@ -430,6 +431,7 @@
     <button class="tab-btn" data-tab="settings">⚙️ Configurações</button>
     <button class="tab-btn" data-tab="logs">📋 Logs</button>
   </nav>
+  <button type="button" class="btn btn-sm" id="updateBanner" hidden></button>
 
   <!-- TAB DASHBOARD -->
   <section class="panel active" id="panel-dashboard">
@@ -525,6 +527,15 @@
 
   <!-- TAB CONFIGURAÇÕES -->
   <section class="panel" id="panel-settings">
+    <div class="card">
+      <div class="section-title">Atualizações do aplicativo</div>
+      <div class="provider-sub" id="updateStatus" role="status">Carregando…</div>
+      <div class="actions-bar">
+        <button type="button" class="btn btn-sm" id="btnCheckUpdate">Verificar agora</button>
+        <button type="button" class="btn btn-sm" id="btnReleaseNotes" hidden>Ver release</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnInstallUpdate" hidden>Baixar e atualizar</button>
+      </div>
+    </div>
     <div class="card">
       <div class="section-title">🖥️ Execução Oculta do CLI (Anti-Flash de Terminal)</div>
       <div class="provider-sub">
@@ -1895,6 +1906,7 @@
 
     window.__refreshFromNative = () => {
       loadState();
+      window.refreshUpdater();
       if (document.getElementById('panel-logs').classList.contains('active')) {
         loadLogs();
       }
@@ -1903,6 +1915,73 @@
       }
     };
 
+    const updateBanner = document.getElementById('updateBanner');
+    const updateStatus = document.getElementById('updateStatus');
+    const checkUpdateButton = document.getElementById('btnCheckUpdate');
+    const installUpdateButton = document.getElementById('btnInstallUpdate');
+    const releaseNotesButton = document.getElementById('btnReleaseNotes');
+    let updateRequest = 0;
+    let updateAction = '';
+    let availableUpdate;
+
+    function renderUpdater(result) {
+      if (!result?.ok) return;
+      const {busy, available, checkedAt, error} = result.update;
+      availableUpdate = available;
+      updateBanner.hidden = !available;
+      updateBanner.textContent = available ? `Versão ${available.version} disponível` : '';
+      releaseNotesButton.hidden = !available;
+      installUpdateButton.hidden = !available?.installable;
+      checkUpdateButton.disabled = installUpdateButton.disabled = busy || !!updateAction;
+      const version = `Versão instalada ${result.currentVersion}.`;
+      let status = 'Verificação automática a cada 24 horas enquanto o app está aberto.';
+      if (error) status = error;
+      else if (updateAction === 'install') status = 'Baixando e verificando. O aplicativo será reiniciado para concluir a instalação.';
+      else if (busy || updateAction === 'check') status = 'Verificando releases no GitHub…';
+      else if (available) status = available.installable ? `Versão ${available.version} disponível.`
+        : `Versão ${available.version} disponível no GitHub. O instalador verificável ainda não está disponível.`;
+      else if (checkedAt) status = 'Você está na versão mais recente.';
+      updateStatus.textContent = `${version} ${status}`;
+    }
+
+    window.refreshUpdater = async () => {
+      const request = ++updateRequest;
+      const result = await api('/api/update');
+      if (request === updateRequest) renderUpdater(result);
+    };
+
+    async function runUpdateAction(action) {
+      if (updateAction) return;
+      updateAction = action;
+      checkUpdateButton.disabled = installUpdateButton.disabled = true;
+      updateStatus.textContent = action === 'check' ? 'Verificando releases no GitHub…'
+        : 'Baixando e verificando. O aplicativo será reiniciado para concluir a instalação.';
+      try {
+        const response = await fetch(`/api/update/${action}`, {
+          method: 'POST', headers: {'X-AIQuota-Action': 'update'},
+        });
+        if (!response.ok) throw new Error('Falha ao comunicar com o atualizador.');
+        const result = await response.json();
+        updateAction = '';
+        ++updateRequest;
+        renderUpdater(result);
+        if (action === 'install' && result.update.busy) {
+          updateStatus.textContent = 'Concluindo a atualização…';
+        }
+      } catch (error) {
+        updateAction = '';
+        checkUpdateButton.disabled = installUpdateButton.disabled = false;
+        updateStatus.textContent = error.message;
+      }
+    }
+
+    updateBanner.addEventListener('click', () => switchTab('settings'));
+    checkUpdateButton.addEventListener('click', () => runUpdateAction('check'));
+    installUpdateButton.addEventListener('click', () => runUpdateAction('install'));
+    releaseNotesButton.addEventListener('click', () => {
+      if (availableUpdate) openUrl(availableUpdate.releaseUrl);
+    });
+    window.refreshUpdater();
     loadState();
   </script>
 </body>
