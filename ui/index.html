@@ -1940,7 +1940,7 @@
       else if (busy || updateAction === 'check') status = 'Verificando releases no GitHub…';
       else if (available) status = available.installable ? `Versão ${available.version} disponível.`
         : `Versão ${available.version} disponível no GitHub. O instalador verificável ainda não está disponível.`;
-      else if (checkedAt) status = 'Você está na versão mais recente.';
+      else if (checkedAt) status = 'Nenhuma atualização disponível.';
       updateStatus.textContent = `${version} ${status}`;
     }
 

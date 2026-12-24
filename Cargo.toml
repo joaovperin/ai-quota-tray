@@ -1,6 +1,6 @@
 [package]
 name = "ai-quota-tray"
-version = "1.5.0"
+version = "1.5.1"
 edition = "2021"
 description = "Monitor leve de quota de IA na bandeja do Windows com arquitetura extensível de conectores"
 
