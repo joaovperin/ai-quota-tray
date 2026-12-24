@@ -1,6 +1,7 @@
 pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
+mod codex_orca;
 
 use crate::hidden_exec::ExecStrategy;
 use chrono::{DateTime, Local, Utc};
@@ -63,6 +64,9 @@ pub struct QuotaBucket {
     pub reset_time_iso: Option<String>,
     /// Texto amigável do reset (ex: "em 3h 25m (hoje às 20:20)")
     pub reset_human: String,
+    /// Timestamp da leitura original quando o conector importa uma amostra em cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at_iso: Option<String>,
     pub description: Option<String>,
 }
 

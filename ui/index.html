@@ -127,7 +127,8 @@
     .fill-warn { background: linear-gradient(90deg, #ffb703, #fb8500); }
     .fill-crit { background: linear-gradient(90deg, #ff4d6d, #ff758f); }
     .bucket-meta {
-      display: flex; justify-content: space-between; font-size: 0.75rem;
+      display: flex; flex-wrap: wrap; gap: 4px 8px;
+      justify-content: space-between; font-size: 0.75rem;
       color: var(--muted); margin-top: 4px;
     }
 
@@ -717,6 +718,7 @@
                 <div class="group-name">${esc(g.name)}</div>
                 ${g.description ? `<span class="group-meta-pill">${esc(g.description)}</span>` : ''}
               </div>
+              ${g.buckets.length === 0 ? '<div class="provider-sub">Aguardando leitura de uso no Orca.</div>' : ''}
               ${(g.buckets || []).map(b => `
                 <div class="bucket">
                   <div class="bucket-row">
@@ -728,7 +730,8 @@
                   </div>
                   <div class="bucket-meta">
                     <span>Usado: ${b.usedPercent}%</span>
-                    <span>Renova ${esc(b.resetHuman)}</span>
+                    <span>${b.resetTimeIso ? 'Renova ' : ''}${esc(b.resetHuman)}</span>
+                    ${b.observedAtIso ? `<span>Leitura do Orca: ${esc(new Date(b.observedAtIso).toLocaleString('pt-BR'))}</span>` : ''}
                   </div>
                 </div>
               `).join('')}

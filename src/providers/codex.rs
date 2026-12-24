@@ -1,4 +1,4 @@
-use super::{format_reset_epoch, ProviderConfig, QuotaBucket, QuotaGroup, QuotaProvider};
+use super::{codex_orca, format_reset_epoch, ProviderConfig, QuotaBucket, QuotaGroup, QuotaProvider};
 use crate::hidden_exec::ExecStrategy;
 use crate::http_client;
 use chrono::Utc;
@@ -236,6 +236,7 @@ fn window_to_bucket(
         remaining_percent: rem_pct,
         used_percent: used_pct,
         reset_time_iso: reset_iso,
+        observed_at_iso: None,
         reset_human,
         description: None,
     }
@@ -492,7 +493,7 @@ impl QuotaProvider for CodexProvider {
     }
 
     fn description(&self) -> &'static str {
-        "Consulta direta via sessão local `~/.codex/auth.json` (read-only, compatível com Orca/multi-agents)."
+        "Consulta a sessão local do Codex e mostra as últimas leituras das contas gerenciadas pelo Orca."
     }
 
     fn settings_url(&self) -> Option<&'static str> {
@@ -516,6 +517,21 @@ impl QuotaProvider for CodexProvider {
     }
 
     fn fetch(&self, cfg: &ProviderConfig, _strategy: ExecStrategy) -> Result<Vec<QuotaGroup>, String> {
+        let local = Self::fetch_local_session(cfg);
+        let orca = codex_orca::load_groups(local.is_err()).unwrap_or_default();
+        match local {
+            Ok(mut groups) => {
+                groups.extend(orca);
+                Ok(groups)
+            }
+            Err(_) if orca.iter().any(|group| !group.buckets.is_empty()) || orca.len() > 1 => Ok(orca),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+impl CodexProvider {
+    fn fetch_local_session(cfg: &ProviderConfig) -> Result<Vec<QuotaGroup>, String> {
         let auth = Self::load_auth(cfg)?;
         let auth_header = format!("Bearer {}", auth.access_token);
 

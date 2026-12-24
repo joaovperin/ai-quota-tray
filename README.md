@@ -36,6 +36,10 @@ Atualmente inclui:
 - **OpenAI Codex (ChatGPT)** (`src/providers/codex.rs`) — lê `~/.codex/auth.json` (ou `%CODEX_HOME%\auth.json`) em modo **read-only** (seguro para rodar em paralelo com Orca/multi-agents sem rotacionar `refresh_token`) e consulta `https://chatgpt.com/backend-api/wham/usage` via WinHTTP nativo (ativo por padrão). Suporta janelas de 5h, semanal, limites adicionais (ex.: Spark), Code Review e plano (Team/Plus/Pro).
 - **Claude Code (Anthropic)** (`src/providers/claude_code.rs`) — pronto para uso via `~/.claude/.credentials.json` (ou `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_OAUTH_TOKEN`) consultando `https://api.anthropic.com/api/oauth/usage` em modo read-only (desativado por padrão; ative com 1 clique no painel ou nas Configurações quando usar Claude Code).
 
+O conector Codex também detecta automaticamente as contas gerenciadas no perfil ativo do Orca para Windows. Cada conta mostra as últimas leituras das janelas de 5 horas e semanal coletadas pelo Orca. Se a sessão local do Codex estiver indisponível, o painel pode mostrar a última leitura da conta padrão do Orca.
+
+Mantenha o Orca rodando para coletar novas leituras. **Atualizar agora** no AI Quota Tray relê o cache local. Uma janela que já passou do horário de renovação volta a aparecer quando o Orca registra a próxima leitura.
+
 Para adicionar um novo provedor no futuro (ex: **Cursor**, **Copilot**):
 1. Crie `src/providers/<provedor>.rs` implementando a trait `QuotaProvider` definida em `src/providers/mod.rs`.
 2. Registre o conector em `ProviderRegistry::new()` (`src/providers/mod.rs`).

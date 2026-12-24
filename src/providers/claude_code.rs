@@ -121,6 +121,7 @@ fn build_bucket(id: &str, name: &str, window: &str, w: &ClaudeUsageWindow) -> Qu
         remaining_percent: rem_pct,
         used_percent: used_pct,
         reset_time_iso: reset_iso,
+        observed_at_iso: None,
         reset_human,
         description: None,
     }
@@ -340,6 +341,7 @@ impl ClaudeCodeProvider {
                             remaining_percent: rem_pct,
                             used_percent: used_pct,
                             reset_time_iso: None,
+                            observed_at_iso: None,
                             reset_human: "Ciclo mensal".into(),
                             description: extra_desc,
                         }],

@@ -107,6 +107,7 @@ impl AntigravityProvider {
                     remaining_percent: rem_pct,
                     used_percent: used_pct,
                     reset_time_iso: reset_iso,
+                    observed_at_iso: None,
                     reset_human,
                     description: b.description,
                 });

@@ -339,7 +339,13 @@ impl QuotaDb {
                         remaining_percent,
                         used_percent,
                         reset_time_iso
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                    )
+                    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15
+                    WHERE NOT ?16 OR NOT EXISTS (
+                        SELECT 1 FROM quota_samples
+                        WHERE provider_id = ?6 AND group_name = ?8
+                          AND bucket_id = ?9 AND recorded_at_epoch = ?2
+                    )
                     "#,
                 )
                 .map_err(|e| format!("Falha ao preparar INSERT SQLite: {}", e))?;
@@ -349,24 +355,20 @@ impl QuotaDb {
                     continue;
                 }
 
-                let dt_utc = DateTime::parse_from_rfc3339(&snap.fetched_at_iso)
-                    .map(|d| d.with_timezone(&Utc))
-                    .unwrap_or_else(|_| Utc::now());
-                let dt_local = dt_utc.with_timezone(&Local);
-                let epoch = dt_utc.timestamp();
-                let local_date = dt_local.format("%Y-%m-%d").to_string();
-                let local_hour = dt_local.hour() as i64;
-                let local_weekday = dt_local.weekday().num_days_from_monday() as i64;
-                let utc_iso = dt_utc.to_rfc3339();
-
                 for group in &snap.groups {
                     for bucket in &group.buckets {
-                        stmt.execute(params![
+                        let observed = bucket.observed_at_iso.as_deref();
+                        let dt_utc = DateTime::parse_from_rfc3339(observed.unwrap_or(&snap.fetched_at_iso))
+                            .map(|dt| dt.with_timezone(&Utc))
+                            .unwrap_or_else(|_| Utc::now());
+                        let dt_local = dt_utc.with_timezone(&Local);
+                        let utc_iso = dt_utc.to_rfc3339();
+                        inserted += stmt.execute(params![
                             &utc_iso,
-                            epoch,
-                            &local_date,
-                            local_hour,
-                            local_weekday,
+                            dt_utc.timestamp(),
+                            dt_local.format("%Y-%m-%d").to_string(),
+                            dt_local.hour() as i64,
+                            dt_local.weekday().num_days_from_monday() as i64,
                             &snap.provider_id,
                             &snap.provider_name,
                             &group.name,
@@ -377,9 +379,9 @@ impl QuotaDb {
                             bucket.remaining_percent as i64,
                             bucket.used_percent as i64,
                             bucket.reset_time_iso.as_deref(),
+                            observed.is_some(),
                         ])
                         .map_err(|e| format!("Falha ao inserir amostra no SQLite: {}", e))?;
-                        inserted += 1;
                     }
                 }
             }
@@ -908,6 +910,7 @@ mod tests {
                         remaining_percent: p5,
                         used_percent: 100u8.saturating_sub(p5),
                         reset_time_iso: reset_5h.map(String::from),
+                        observed_at_iso: None,
                         reset_human: "em 4h".into(),
                         description: None,
                     },
@@ -919,6 +922,7 @@ mod tests {
                         remaining_percent: pw,
                         used_percent: 100u8.saturating_sub(pw),
                         reset_time_iso: Some("2026-12-24T00:00:00Z".into()),
+                        observed_at_iso: None,
                         reset_human: "em 6d".into(),
                         description: None,
                     },
@@ -977,6 +981,25 @@ mod tests {
         assert_eq!(res.meta.busiest_hour, Some(expected_peak_hour));
         assert_eq!(res.hourly.len(), 24);
         assert_eq!(res.heatmap.len(), 7 * 24);
+    }
+
+    #[test]
+    fn records_cached_readings_once_at_the_original_time() {
+        let db = QuotaDb::open_in_memory().unwrap();
+        let observed = "2026-12-24T10:00:00Z";
+        let mut snap = make_snap("2026-12-24T12:00:00Z", 0.5, None, 0.8);
+        snap.groups[0].buckets.truncate(1);
+        snap.groups[0].buckets[0].observed_at_iso = Some(observed.into());
+        assert_eq!(db.record_snapshots(std::slice::from_ref(&snap)).unwrap(), 1);
+
+        snap.fetched_at_iso = "2026-12-24T12:10:00Z".into();
+        assert_eq!(db.record_snapshots(&[snap]).unwrap(), 0);
+        let epoch: i64 = db.conn.lock().unwrap().query_row(
+            "SELECT recorded_at_epoch FROM quota_samples",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(epoch, DateTime::parse_from_rfc3339(observed).unwrap().timestamp());
     }
 
     #[test]

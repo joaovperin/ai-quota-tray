@@ -384,6 +384,10 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
                 let _ = menu.append(&MenuItem::new(&format!("⚠ {}", short_err), false, None));
             } else {
                 for g in &s.groups {
+                    if g.buckets.is_empty() {
+                        let label = format!("{} • Aguardando leitura do Orca", g.name);
+                        let _ = menu.append(&MenuItem::new(&label, false, None));
+                    }
                     for b in &g.buckets {
                         let dot = if b.remaining_percent >= 60 {
                             "🟢"
