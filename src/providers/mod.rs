@@ -76,7 +76,29 @@ pub struct QuotaBucket {
 pub struct QuotaGroup {
     pub name: String,
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     pub buckets: Vec<QuotaBucket>,
+}
+
+#[derive(Serialize)]
+pub struct QuotaAccount<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+}
+
+pub fn quota_account<'a>(
+    provider_id: &str,
+    group_name: &'a str,
+    account_id: Option<&'a str>,
+) -> QuotaAccount<'a> {
+    match account_id {
+        Some(id) if id != "default" => QuotaAccount { id, name: group_name },
+        _ => QuotaAccount {
+            id: "local",
+            name: if provider_id == "codex" { "Padrão do sistema" } else { "Sessão local" },
+        },
+    }
 }
 
 /// Resultado de uma consulta de quota de um provedor.

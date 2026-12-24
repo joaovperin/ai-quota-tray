@@ -418,6 +418,7 @@ impl CodexProvider {
             let buckets = collect_rate_limit_buckets("codex", rl, now_epoch);
             if !buckets.is_empty() {
                 groups.push(QuotaGroup {
+                    account_id: None,
                     name: "Codex".into(),
                     description: main_desc,
                     buckets,
@@ -456,6 +457,7 @@ impl CodexProvider {
                 let buckets = collect_rate_limit_buckets(&prefix, rl, now_epoch);
                 if !buckets.is_empty() {
                     groups.push(QuotaGroup {
+                        account_id: None,
                         name: label,
                         description: extra.metered_feature.clone(),
                         buckets,
@@ -468,6 +470,7 @@ impl CodexProvider {
             let buckets = collect_rate_limit_buckets("codex-review", cr, now_epoch);
             if !buckets.is_empty() {
                 groups.push(QuotaGroup {
+                    account_id: None,
                     name: "Codex Code Review".into(),
                     description: None,
                     buckets,

@@ -111,6 +111,7 @@ fn load_groups_at(
                     .email
                     .unwrap_or_else(|| format!("Conta {}", account.id)),
                 description: account.workspace_label,
+                account_id: Some(account.id),
                 buckets,
             }
         })

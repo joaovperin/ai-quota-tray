@@ -1,4 +1,4 @@
-use crate::providers::ProviderSnapshot;
+use crate::providers::{quota_account, ProviderSnapshot, QuotaAccount};
 use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -20,6 +20,8 @@ pub struct SeriesInfo {
     pub key: String,
     pub provider_id: String,
     pub provider_name: String,
+    pub account_id: String,
+    pub account_name: String,
     pub group_name: String,
     pub bucket_id: String,
     pub bucket_name: String,
@@ -115,6 +117,23 @@ pub struct HistoryResponse {
     pub timelines: Vec<SeriesTimeline>,
     pub hourly: Vec<HourlyBucket>,
     pub heatmap: Vec<HeatmapCell>,
+}
+
+#[derive(Default)]
+pub struct HistoryFilter<'a> {
+    pub provider: Option<&'a str>,
+    pub account: Option<&'a str>,
+    pub series: Option<&'a str>,
+}
+
+fn account_for_series<'a>(provider: &str, group: &'a str, bucket: &'a str) -> QuotaAccount<'a> {
+    // Desde a 1.4.0 o conector Orca grava os buckets como <id da conta>:<janela>.
+    let account_id = if provider == "codex" {
+        bucket.split_once(':').map(|(id, _)| id)
+    } else {
+        None
+    };
+    quota_account(provider, group, account_id)
 }
 
 #[derive(Debug, Clone)]
@@ -395,16 +414,16 @@ impl QuotaDb {
     pub fn query_history(
         &self,
         range: &str,
-        series_filter: Option<&str>,
+        filter: HistoryFilter<'_>,
     ) -> Result<HistoryResponse, String> {
         let now_epoch = Utc::now().timestamp();
-        self.query_history_at(range, series_filter, now_epoch)
+        self.query_history_at(range, filter, now_epoch)
     }
 
     fn query_history_at(
         &self,
         range: &str,
-        series_filter: Option<&str>,
+        filter: HistoryFilter<'_>,
         now_epoch: i64,
     ) -> Result<HistoryResponse, String> {
         let normalized_range = match range {
@@ -419,10 +438,10 @@ impl QuotaDb {
             _ => None,
         };
 
-        let filter_clean = series_filter
+        let filter_clean = filter.series
             .map(str::trim)
             .filter(|s| !s.is_empty() && *s != "all" && *s != "short_windows");
-        let only_short_windows = matches!(series_filter.map(str::trim), Some("short_windows"));
+        let only_short_windows = matches!(filter.series.map(str::trim), Some("short_windows"));
         let filter_mode = if only_short_windows {
             "short_windows".to_string()
         } else {
@@ -484,9 +503,12 @@ impl QuotaDb {
                     let bucket_name: String = row.get(4)?;
                     let window: String = row.get(5)?;
                     let cnt: i64 = row.get(6)?;
+                    let account = account_for_series(&provider_id, &group_name, &bucket_id);
                     Ok(SeriesInfo {
                         key: make_series_key(&provider_id, &group_name, &bucket_id),
                         short_label: make_short_label(&group_name, &window, &bucket_name),
+                        account_id: account.id.to_string(),
+                        account_name: account.name.to_string(),
                         provider_id,
                         provider_name,
                         group_name,
@@ -651,6 +673,13 @@ impl QuotaDb {
         let mut heat_acc = vec![vec![HeatAcc::default(); 24]; 7];
 
         for s in samples {
+            if filter.provider.is_some_and(|provider| provider != s.provider_id)
+                || filter.account.is_some_and(|account| {
+                    account != account_for_series(&s.provider_id, &s.group_name, &s.bucket_id).id
+                })
+            {
+                continue;
+            }
             let key = make_series_key(&s.provider_id, &s.group_name, &s.bucket_id);
             let short_label = make_short_label(&s.group_name, &s.window, &s.bucket_name);
 
@@ -899,6 +928,7 @@ mod tests {
             fetched_at_iso: iso.into(),
             fetched_at_local: "12:00:00".into(),
             groups: vec![QuotaGroup {
+                account_id: None,
                 name: "Gemini Models".into(),
                 description: None,
                 buckets: vec![
@@ -955,7 +985,7 @@ mod tests {
         }
 
         let res = db
-            .query_history_at("24h", Some("antigravity::Gemini Models::gemini-5h"), t3.timestamp() + 60)
+            .query_history_at("24h", HistoryFilter { series: Some("antigravity::Gemini Models::gemini-5h"), ..Default::default() }, t3.timestamp() + 60)
             .unwrap();
 
         assert!(res.ok);
@@ -981,6 +1011,34 @@ mod tests {
         assert_eq!(res.meta.busiest_hour, Some(expected_peak_hour));
         assert_eq!(res.hourly.len(), 24);
         assert_eq!(res.heatmap.len(), 7 * 24);
+    }
+
+    #[test]
+    fn filters_existing_history_by_provider_and_account() {
+        let db = QuotaDb::open_in_memory().unwrap();
+        let mut agy = make_snap("2026-12-24T12:00:00Z", 0.5, None, 0.8);
+        agy.groups[0].buckets.truncate(1);
+        let mut codex = agy.clone();
+        codex.provider_id = "codex".into();
+        codex.groups[0].name = "conta@example.test".into();
+        codex.groups[0].buckets[0].id = "orca-1:5h".into();
+        let mut second = codex.groups[0].clone();
+        second.buckets[0].id = "orca-2:5h".into();
+        codex.groups.push(second);
+        db.record_snapshots(&[agy, codex]).unwrap();
+
+        let scope = |provider, account| HistoryFilter { provider, account, series: None };
+        let general = db.query_history("all", scope(None, None)).unwrap();
+        assert_eq!(general.meta.total_samples_in_range, 3);
+        let provider = db.query_history("all", scope(Some("codex"), None)).unwrap();
+        assert_eq!(provider.meta.total_samples_in_range, 2);
+        let account = db.query_history("all", scope(Some("codex"), Some("orca-2"))).unwrap();
+        assert_eq!(account.meta.total_samples_in_range, 1);
+        assert_eq!(account.timelines[0].key, "codex::conta@example.test::orca-2:5h");
+        assert_eq!(account.hourly.iter().map(|hour| hour.sample_count).sum::<usize>(), 1);
+        assert_eq!(account.heatmap.iter().map(|cell| cell.sample_count).sum::<usize>(), 1);
+        assert_eq!(account.available_series.len(), 3);
+        assert!(account.available_series.iter().any(|s| s.account_id == "orca-2" && s.account_name == "conta@example.test"));
     }
 
     #[test]
@@ -1027,7 +1085,7 @@ mod tests {
 
         // Consulta apenas últimas 24h a partir de `recent`
         let res = db
-            .query_history_at("24h", Some("antigravity::Gemini Models::gemini-5h"), recent.timestamp() + 10)
+            .query_history_at("24h", HistoryFilter { series: Some("antigravity::Gemini Models::gemini-5h"), ..Default::default() }, recent.timestamp() + 10)
             .unwrap();
 
         assert_eq!(res.timelines[0].points.len(), 1);

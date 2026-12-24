@@ -13,12 +13,12 @@ mod tray_icon_gen;
 
 use chrono::{Local, Utc};
 use config::AppConfig;
-use db::QuotaDb;
+use db::{HistoryFilter, QuotaDb};
 use hidden_exec::ExecStrategy;
 use http::{Response, StatusCode};
 use logger::Logger;
 use notifier::{send_toast, NotificationTracker};
-use providers::{ProviderConfig, ProviderRegistry, ProviderSnapshot};
+use providers::{quota_account, ProviderConfig, ProviderRegistry, ProviderSnapshot};
 use serde_json::{json, Value};
 use single_instance::SingleInstanceGuard;
 use std::ffi::OsStr;
@@ -151,15 +151,22 @@ impl SharedState {
                         match provider.fetch(&pcfg, strategy) {
                             Ok(groups) => {
                                 let elapsed_ms = t0.elapsed().as_millis();
+                                let quotas: Vec<_> = groups.iter().map(|group| {
+                                    json!({
+                                        "account": quota_account(provider.id(), &group.name, group.account_id.as_deref()),
+                                        "groupName": group.name,
+                                        "buckets": group.buckets,
+                                    })
+                                }).collect();
                                 let summary: Vec<String> = groups
                                     .iter()
-                                    .flat_map(|g| {
-                                        g.buckets.iter().map(move |b| {
-                                            format!(
-                                                "{} ({}): {}%",
-                                                g.name, b.window, b.remaining_percent
-                                            )
-                                        })
+                                    .map(|group| {
+                                        let account = quota_account(provider.id(), &group.name, group.account_id.as_deref());
+                                        let quotas = group.buckets.iter()
+                                            .map(|bucket| format!("{} {}%", bucket.window, bucket.remaining_percent))
+                                            .collect::<Vec<_>>().join(" / ");
+                                        let quotas = if quotas.is_empty() { "aguardando leitura" } else { &quotas };
+                                        format!("{} • {} ({})", account.name, group.name, quotas)
                                     })
                                     .collect();
                                 logger.info(
@@ -173,8 +180,11 @@ impl SharedState {
                                     ),
                                     Some(json!({
                                         "provider": provider.id(),
+                                        "providerName": provider.display_name(),
                                         "durationMs": elapsed_ms,
-                                        "execStrategy": mode_key
+                                        "execStrategy": mode_key,
+                                        "fetchedAtIso": now_utc,
+                                        "quotas": quotas,
                                     })),
                                 );
                                 ProviderSnapshot {
@@ -650,8 +660,15 @@ fn main() {
                     ("GET", "/api/history") => {
                         let range = query_param(&query, "range").unwrap_or_else(|| "7d".into());
                         let series = query_param(&query, "series");
+                        let provider = query_param(&query, "provider");
+                        let account = query_param(&query, "account");
+                        let filter = HistoryFilter {
+                            provider: provider.as_deref().filter(|id| !id.is_empty()),
+                            account: account.as_deref().filter(|id| !id.is_empty()),
+                            series: series.as_deref(),
+                        };
                         match st.db {
-                            Some(ref db) => match db.query_history(&range, series.as_deref()) {
+                            Some(ref db) => match db.query_history(&range, filter) {
                                 Ok(hist) => json_resp(
                                     200,
                                     serde_json::to_value(hist)

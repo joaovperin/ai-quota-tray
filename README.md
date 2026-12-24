@@ -5,6 +5,7 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
 ## Recursos
 
 - **Ícone dinâmico na bandeja do Windows:** anel circular proporcional à quota restante com cor automática (verde ≥ 60%, amarelo 25–59%, vermelho < 25%) e tooltip ao passar o mouse.
+- **Painel recolhível:** Agy e Codex mostram um resumo de 5 horas e semanal mesmo fechados. Quando há várias contas, cada conta tem sua própria seção. Os resumos mostram o menor percentual restante de cada janela.
 - **Zero peso em segundo plano:** a janela de Painel/Configurações só é criada quando você clica no ícone e é destruída ao fechar, mantendo o app silencioso na tray.
 - **Notificações nativas configuráveis:**
   - Resumo periódico (intervalo em minutos + opção de só notificar se o uso mudou).
@@ -15,6 +16,7 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
 - **Configuração persistida em:** `%APPDATA%\AIQuotaTray\config.json`
 - **Histórico local em SQLite:** `%APPDATA%\AIQuotaTray\quota_history.db` — cada atualização (automática ou manual) grava automaticamente as quotas e data/hora locais. Também é possível importar histórico de logs antigos com `.\scripts\import-logs-to-db.ps1` (idempotente, sem duplicar registros).
 - **Gráficos interativos de uso (`📈 Gráficos`):**
+  - Selecione um provedor, uma conta ou veja o resumo geral. Os filtros se aplicam aos três gráficos.
   - **Uso por Horário do Dia (00h–23h):** barras com gradiente térmico para identificar rapidamente os horários de maior e menor consumo (`Consumo Δ%`, `Média/dia` e `Ocupação %`), com tooltip detalhado ao passar o mouse.
   - **Evolução da Quota no Tempo:** gráfico de área/linha suave com crosshair interativo para inspecionar valores exatos em horários específicos, alternância entre `% Restante` e `% Usado`, filtros de período (`24h`, `7 dias`, `30 dias`, `Tudo`) e legenda clicável por modelo/janela.
   - **Mapa de Calor Semanal (Dia × Horário):** visão 7×24 dos períodos de maior concentração de uso ao longo da semana.

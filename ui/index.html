@@ -82,10 +82,30 @@
       background: var(--card); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 15px 16px; margin-bottom: 12px;
     }
-    .provider-head {
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 10px; margin-bottom: 10px;
+    .quota-card { padding: 0; }
+    .quota-summary {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 12px 14px; cursor: pointer; list-style: none;
+      border-radius: var(--radius);
     }
+    .quota-summary::-webkit-details-marker { display: none; }
+    .quota-summary::before {
+      content: ''; width: 6px; height: 6px; flex-shrink: 0;
+      border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+      transform: rotate(-45deg); margin-right: 3px;
+    }
+    details[open] > .quota-summary::before { transform: rotate(45deg); }
+    .quota-summary:hover { background: rgba(255,255,255,0.035); }
+    .quota-summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+    .quota-summary-values {
+      display: inline-flex; gap: 10px; margin-left: auto;
+      color: var(--muted); font-size: 0.77rem; white-space: nowrap;
+    }
+    .quota-summary-values strong { color: var(--text); font-variant-numeric: tabular-nums; }
+    .quota-body { padding: 0 14px 12px; }
+    .quota-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+    .account-card { border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; }
+    .account-card .quota-summary { padding: 9px 10px; overflow-wrap: anywhere; }
     .provider-title { font-size: 1rem; font-weight: 800; }
     .provider-sub { font-size: 0.78rem; color: var(--muted); }
     .badge {
@@ -171,10 +191,6 @@
       display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.45);
     }
     .toast-bar.show { display: block; }
-    .future-note {
-      font-size: 0.78rem; color: var(--muted); background: var(--surface);
-      border: 1px dashed var(--border-strong); border-radius: 9px; padding: 10px 12px;
-    }
 
     /* SELETOR DE ESTRATÉGIA CLI */
     .strategy-grid {
@@ -424,12 +440,6 @@
         <span>Consultando conectores ativos (Antigravity, OpenAI Codex)...</span>
       </div>
     </div>
-    <div class="future-note">
-      <strong>🔌 Conectores integrados:</strong> <strong>Google Antigravity</strong> (CLI <code>agy</code>),
-      <strong>OpenAI Codex</strong> (<code>~/.codex/auth.json</code>, leitura segura para multi-agents/Orca) e
-      <strong>Claude Code</strong> (<code>~/.claude/.credentials.json</code>, pronto para ativar quando usar).
-      Todos compartilham bandeja, histórico SQLite, gráficos e alertas.
-    </div>
   </section>
 
   <!-- TAB GRÁFICOS DE USO -->
@@ -442,6 +452,12 @@
         <button type="button" class="seg-btn" data-range="all">Tudo</button>
       </div>
       <div class="charts-controls-right">
+        <select id="chartProviderFilter" aria-label="Provedor">
+          <option value="">Todos os provedores</option>
+        </select>
+        <select id="chartAccountFilter" aria-label="Conta" disabled>
+          <option value="">Todas as contas</option>
+        </select>
         <select id="chartSeriesFilter" title="Filtrar por modelo ou janela">
           <option value="all">Todas as quotas</option>
           <option value="short_windows">Janelas curtas (5h / diária)</option>
@@ -672,6 +688,57 @@
       return 'fill-crit';
     }
 
+    function dashboardAccounts(provider) {
+      const accounts = new Map();
+      for (const group of provider.groups || []) {
+        const id = !group.accountId || group.accountId === 'default' ? 'local' : group.accountId;
+        if (!accounts.has(id)) {
+          const name = id === 'local'
+            ? (provider.providerId === 'codex' ? 'Padrão do sistema' : 'Sessão local')
+            : group.name;
+          accounts.set(id, {id, name, groups: []});
+        }
+        accounts.get(id).groups.push(group);
+      }
+      return [...accounts.values()];
+    }
+
+    function quotaSummary(groups) {
+      const buckets = groups.flatMap(group => group.buckets);
+      return `<span class="quota-summary-values" title="Menor quota restante por janela">
+        ${[['5h', '5h'], ['weekly', 'Semanal']].map(([window, label]) => {
+          const values = buckets.filter(bucket => bucket.window === window).map(bucket => bucket.remainingPercent);
+          return `<span>${label} <strong>${values.length ? Math.min(...values) + '%' : '—'}</strong></span>`;
+        }).join('')}
+      </span>`;
+    }
+
+    function renderQuotaGroups(groups, accountName) {
+      return groups.map(g => `
+        <div class="group-block">
+          <div class="group-head">
+            ${g.name !== accountName ? `<div class="group-name">${esc(g.name)}</div>` : ''}
+            ${g.description ? `<span class="group-meta-pill">${esc(g.description)}</span>` : ''}
+          </div>
+          ${g.buckets.length === 0 ? '<div class="provider-sub">Aguardando leitura de uso no Orca.</div>' : ''}
+          ${g.buckets.map(b => `
+            <div class="bucket">
+              <div class="bucket-row">
+                <span>${esc(b.name)}</span>
+                <span class="bucket-pct">${b.remainingPercent}% restante</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill ${barClass(b.remainingPercent)}" style="width:${b.remainingPercent}%"></div>
+              </div>
+              <div class="bucket-meta">
+                <span>Usado: ${b.usedPercent}%</span>
+                <span>${b.resetTimeIso ? 'Renova ' : ''}${esc(b.resetHuman)}</span>
+                ${b.observedAtIso ? `<span>Leitura do Orca: ${esc(new Date(b.observedAtIso).toLocaleString('pt-BR'))}</span>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>`).join('');
+    }
+
     function renderDashboard() {
       const wrap = document.getElementById('providersContainer');
       const snaps = currentState.snapshots || [];
@@ -691,12 +758,12 @@
       document.getElementById('lastUpdateText').textContent =
         `Atualizado às ${firstTime}${currentState.isFetching ? ' (atualizando...)' : ''} • X minimiza pra bandeja`;
 
+      const openKeys = new Set([...wrap.querySelectorAll('details[open]')].map(el => el.dataset.quotaKey));
       wrap.innerHTML = snaps.map(s => {
-        const statusBadge = !s.enabled
-          ? '<span class="badge">Pronto • Desativado</span>'
-          : s.ok
-            ? '<span class="badge badge-ok">Online</span>'
-            : '<span class="badge badge-err">Erro</span>';
+        const id = s.providerId;
+        const title = {antigravity: 'Agy', codex: 'Codex'}[id] || s.providerName;
+        const status = !s.enabled ? '<span class="badge">Desativado</span>'
+          : !s.ok ? '<span class="badge badge-err">Erro</span>' : quotaSummary(s.groups);
 
         const enableBtn = !s.enabled
           ? `<button class="btn btn-primary btn-sm" onclick="toggleProvider('${esc(s.providerId)}', true)">⚡ Ativar</button>`
@@ -712,48 +779,30 @@
         } else if (!s.ok) {
           bodyHtml = `<div class="err-box">${esc(s.error || 'Erro desconhecido ao consultar quota.')}</div>`;
         } else {
-          bodyHtml = (s.groups || []).map(g => `
-            <div class="group-block">
-              <div class="group-head">
-                <div class="group-name">${esc(g.name)}</div>
-                ${g.description ? `<span class="group-meta-pill">${esc(g.description)}</span>` : ''}
-              </div>
-              ${g.buckets.length === 0 ? '<div class="provider-sub">Aguardando leitura de uso no Orca.</div>' : ''}
-              ${(g.buckets || []).map(b => `
-                <div class="bucket">
-                  <div class="bucket-row">
-                    <span>${esc(b.name)}</span>
-                    <span class="bucket-pct">${b.remainingPercent}% restante</span>
-                  </div>
-                  <div class="bar-track">
-                    <div class="bar-fill ${barClass(b.remainingPercent)}" style="width:${b.remainingPercent}%"></div>
-                  </div>
-                  <div class="bucket-meta">
-                    <span>Usado: ${b.usedPercent}%</span>
-                    <span>${b.resetTimeIso ? 'Renova ' : ''}${esc(b.resetHuman)}</span>
-                    ${b.observedAtIso ? `<span>Leitura do Orca: ${esc(new Date(b.observedAtIso).toLocaleString('pt-BR'))}</span>` : ''}
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          `).join('');
+          const accounts = dashboardAccounts(s);
+          bodyHtml = accounts.length > 1 ? accounts.map(account => {
+            const key = `${id}/${account.id}`;
+            return `<details class="account-card" data-quota-key="${esc(key)}" ${openKeys.has(key) ? 'open' : ''}>
+              <summary class="quota-summary">
+                <span class="group-name">${esc(account.name)}</span>
+                ${quotaSummary(account.groups)}
+              </summary>
+              <div class="quota-body">${renderQuotaGroups(account.groups, account.name)}</div>
+            </details>`;
+          }).join('') : renderQuotaGroups(s.groups);
         }
 
         return `
-          <div class="card ${!s.enabled ? 'card-disabled' : ''}">
-            <div class="provider-head">
-              <div>
-                <div class="provider-title">${esc(s.providerName)}</div>
-                <div class="provider-sub">${esc(s.providerDescription)}</div>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                ${statusBadge}
-                ${enableBtn}
-                ${webBtn}
-              </div>
+          <details class="card quota-card ${!s.enabled ? 'card-disabled' : ''}" data-quota-key="${esc(id)}" ${openKeys.has(id) ? 'open' : ''}>
+            <summary class="quota-summary">
+              <span class="provider-title">${esc(title)}</span>
+              ${status}
+            </summary>
+            <div class="quota-body">
+              ${enableBtn || webBtn ? `<div class="quota-actions">${enableBtn}${webBtn}</div>` : ''}
+              ${bodyHtml}
             </div>
-            ${bodyHtml}
-          </div>
+          </details>
         `;
       }).join('');
     }
@@ -944,12 +993,14 @@
 
     const chartState = {
       range: '7d',
+      providerFilter: '',
+      accountFilter: '',
       seriesFilter: 'all',
       hourlyMetric: 'delta',   // 'delta' | 'avg_day' | 'used'
       timelineMode: 'remaining', // 'remaining' | 'used'
       hiddenSeries: new Set(),
       data: null,
-      loading: false,
+      request: 0,
     };
 
     function seriesColor(idx) {
@@ -998,44 +1049,68 @@
       tooltipEl.classList.remove('visible');
     }
 
-    function syncSeriesFilterOptions(availableSeries) {
-      const sel = document.getElementById('chartSeriesFilter');
-      if (!sel) return;
-      const prev = chartState.seriesFilter;
-      const baseOptions = [
-        '<option value="all">Todas as quotas</option>',
-        '<option value="short_windows">Janelas curtas (5h / diária)</option>',
-      ];
-      const seriesOptions = (availableSeries || []).map(s =>
-        `<option value="${esc(s.key)}">${esc(s.shortLabel)} (${s.sampleCount})</option>`
-      );
-      sel.innerHTML = baseOptions.concat(seriesOptions).join('');
-      const hasPrev = Array.from(sel.options).some(o => o.value === prev);
-      sel.value = hasPrev ? prev : 'all';
-      chartState.seriesFilter = sel.value;
+    function syncChartFilters(series = []) {
+      function fill(id, choices, selected) {
+        const el = document.getElementById(id);
+        el.replaceChildren(...Array.from(choices, ([value, label]) => new Option(label, value)));
+        el.value = choices.has(selected) ? selected : choices.keys().next().value;
+        return el;
+      }
+
+      const providers = new Map([['', 'Todos os provedores']]);
+      const accounts = new Map([['', 'Todas as contas']]);
+      for (const item of series) {
+        providers.set(item.providerId, item.providerName);
+        if (item.providerId === chartState.providerFilter) {
+          accounts.set(item.accountId, item.accountName);
+        }
+      }
+      for (const provider of currentState?.snapshots || []) {
+        if (!provider.enabled) continue;
+        providers.set(provider.providerId, provider.providerName);
+        if (provider.providerId === chartState.providerFilter) {
+          for (const account of dashboardAccounts(provider)) accounts.set(account.id, account.name);
+        }
+      }
+      chartState.providerFilter = fill('chartProviderFilter', providers, chartState.providerFilter).value;
+      const accountSelect = fill('chartAccountFilter', accounts, chartState.accountFilter);
+      accountSelect.disabled = !chartState.providerFilter;
+      chartState.accountFilter = accountSelect.disabled ? '' : accountSelect.value;
+
+      const quotas = new Map([
+        ['all', 'Todas as quotas'],
+        ['short_windows', 'Janelas curtas (5h / diária)'],
+      ]);
+      for (const item of series) {
+        if (chartState.providerFilter && item.providerId !== chartState.providerFilter) continue;
+        if (chartState.accountFilter && item.accountId !== chartState.accountFilter) continue;
+        quotas.set(item.key, `${item.shortLabel} (${item.sampleCount})`);
+      }
+      chartState.seriesFilter = fill('chartSeriesFilter', quotas, chartState.seriesFilter).value;
     }
 
     async function loadHistory() {
-      if (chartState.loading) return;
-      chartState.loading = true;
+      const request = ++chartState.request;
       const btn = document.getElementById('btnReloadCharts');
       if (btn) btn.disabled = true;
       try {
         const qs = new URLSearchParams({
           range: chartState.range,
+          provider: chartState.providerFilter,
+          account: chartState.accountFilter,
           series: chartState.seriesFilter,
         });
         const res = await api(`/api/history?${qs.toString()}`);
+        if (request !== chartState.request) return;
         if (res && res.ok) {
           chartState.data = res;
-          syncSeriesFilterOptions(res.availableSeries);
+          syncChartFilters(res.availableSeries);
           renderCharts();
         } else {
           showToast('Erro ao carregar histórico SQLite: ' + (res?.error || 'desconhecido'));
         }
       } finally {
-        chartState.loading = false;
-        if (btn) btn.disabled = false;
+        if (request === chartState.request && btn) btn.disabled = false;
       }
     }
 
@@ -1688,6 +1763,23 @@
     document.getElementById('chartSeriesFilter').addEventListener('change', ev => {
       chartState.seriesFilter = ev.target.value;
       chartState.hiddenSeries.clear();
+      loadHistory();
+    });
+
+    document.getElementById('chartProviderFilter').addEventListener('change', ev => {
+      chartState.providerFilter = ev.target.value;
+      chartState.accountFilter = '';
+      chartState.seriesFilter = 'all';
+      chartState.hiddenSeries.clear();
+      syncChartFilters(chartState.data?.availableSeries);
+      loadHistory();
+    });
+
+    document.getElementById('chartAccountFilter').addEventListener('change', ev => {
+      chartState.accountFilter = ev.target.value;
+      chartState.seriesFilter = 'all';
+      chartState.hiddenSeries.clear();
+      syncChartFilters(chartState.data?.availableSeries);
       loadHistory();
     });
 

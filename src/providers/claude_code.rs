@@ -311,6 +311,7 @@ impl ClaudeCodeProvider {
         let mut groups = Vec::new();
         if !main_buckets.is_empty() {
             groups.push(QuotaGroup {
+                account_id: None,
                 name: "Claude Code".into(),
                 description: subscription_label,
                 buckets: main_buckets,
@@ -331,6 +332,7 @@ impl ClaudeCodeProvider {
                         _ => None,
                     };
                     groups.push(QuotaGroup {
+                        account_id: None,
                         name: "Claude Extra Usage".into(),
                         description: extra_desc.clone(),
                         buckets: vec![QuotaBucket {

@@ -61,14 +61,18 @@ function parseLocalTimestamp(ts) {
   const ms = m[7] ? Number(m[7].padEnd(3, '0')) : 0;
 
   const dt = new Date(year, month - 1, day, hour, minute, second, ms);
+  return timestampFields(dt);
+}
+
+function timestampFields(dt) {
   if (Number.isNaN(dt.getTime())) return null;
 
   const pad2 = n => String(n).padStart(2, '0');
   return {
     utcIso: dt.toISOString(),
     epoch: Math.floor(dt.getTime() / 1000),
-    localDate: `${year}-${pad2(month)}-${pad2(day)}`,
-    localHour: hour,
+    localDate: `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`,
+    localHour: dt.getHours(),
     // 0 = Segunda .. 6 = Domingo (mesmo padrão de chrono::Weekday::num_days_from_monday)
     localWeekday: (dt.getDay() + 6) % 7,
   };
@@ -120,6 +124,31 @@ function parseFetchOkLine(line) {
   const providerId =
     (entry.meta && typeof entry.meta.provider === 'string' && entry.meta.provider) ||
     'antigravity';
+
+  if (Array.isArray(entry.meta?.quotas)) {
+    return entry.meta.quotas.flatMap(group => group.buckets.flatMap(bucket => {
+      const iso = bucket.observedAtIso || entry.meta.fetchedAtIso;
+      const time = iso ? timestampFields(new Date(iso)) : ts;
+      if (!time) return [];
+      return [{
+        recorded_at_utc: time.utcIso,
+        recorded_at_epoch: time.epoch,
+        local_date: time.localDate,
+        local_hour: time.localHour,
+        local_weekday: time.localWeekday,
+        provider_id: providerId,
+        provider_name: entry.meta.providerName || providerName,
+        group_name: group.groupName,
+        bucket_id: bucket.id,
+        bucket_name: bucket.name,
+        window: bucket.window,
+        remaining_fraction: bucket.remainingFraction,
+        remaining_percent: bucket.remainingPercent,
+        used_percent: bucket.usedPercent,
+        reset_time_iso: bucket.resetTimeIso ?? null,
+      }];
+    }));
+  }
 
   // Formatos suportados:
   // v1.0: "\"Google Antigravity\" respondeu em 2506 ms: Gemini Models (weekly): 90% | ..."
@@ -236,10 +265,11 @@ function main() {
     for (const line of lines) {
       const rows = parseFetchOkLine(line);
       if (rows.length === 0) continue;
-      if (cutoffEpoch !== null && rows[0].recorded_at_epoch < cutoffEpoch) continue;
+      const recentRows = rows.filter(row => cutoffEpoch === null || row.recorded_at_epoch >= cutoffEpoch);
+      if (recentRows.length === 0) continue;
       fileEvents++;
       pollEvents++;
-      for (const r of rows) {
+      for (const r of recentRows) {
         const dedupeKey = `${r.recorded_at_epoch}|${r.provider_id}|${r.group_name}|${r.bucket_id}`;
         if (seenInBatch.has(dedupeKey)) continue;
         seenInBatch.add(dedupeKey);
