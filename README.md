@@ -50,9 +50,19 @@ Para adicionar um novo provedor no futuro (ex: **Cursor**, **Copilot**):
 
 O ícone da tray, menu, painel visual, alertas de limite baixo, detecção de reset e configurações passam a funcionar automaticamente para o novo conector!
 
-## Compilar
+## Compilar e publicar releases
 
-Para publicar uma atualização compatível com o atualizador, gere o executável com `scripts/build-release-signed.ps1`, usando o mesmo certificado de release, e anexe `AI Quota Tray.exe` à release estável do GitHub.
+### Automático via GitHub Actions
+
+O workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) executa automaticamente em cada merge/push na branch `main` e também pode ser disparado manualmente em **Actions → Release → Run workflow** (com opções para manter em rascunho ou marcar como pré-lançamento).
+
+Para assinar o executável no CI com o mesmo certificado validado por `src/updater.rs`, configure em **Settings → Secrets and variables → Actions**:
+- `WINDOWS_CERT_PFX_BASE64`: arquivo `.pfx` do certificado de Code Signing codificado em Base64.
+- `WINDOWS_CERT_PASSWORD`: senha usada ao exportar o `.pfx`.
+
+### Localmente
+
+Para gerar o executável assinado localmente, use `scripts/build-release-signed.ps1`:
 
 ```bash
 cargo build --release
