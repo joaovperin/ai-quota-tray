@@ -536,6 +536,29 @@
         <button type="button" class="btn btn-primary btn-sm" id="btnInstallUpdate" hidden>Baixar e atualizar</button>
       </div>
     </div>
+
+    <div class="card">
+      <div class="section-title">📊 Exibição da Quota</div>
+      <div class="provider-sub">
+        Escolha como os percentuais e as barras de progresso são exibidos no painel, ícone/menu da bandeja, notificações e gráfico de evolução.
+      </div>
+      <div class="strategy-grid" id="quotaDisplayModeGrid">
+        <button type="button" class="strategy-btn" data-display-mode="remaining">
+          <div class="strategy-head">
+            <span class="strategy-title">0 – 100% Restante</span>
+            <span class="badge" data-display-badge="remaining">Padrão</span>
+          </div>
+          <div class="strategy-desc">Mostra quanto ainda resta disponível. A barra começa cheia em 100% e diminui conforme o uso.</div>
+        </button>
+        <button type="button" class="strategy-btn" data-display-mode="used">
+          <div class="strategy-head">
+            <span class="strategy-title">0 – 100% Em uso</span>
+            <span class="badge" data-display-badge="used">Invertida</span>
+          </div>
+          <div class="strategy-desc">Mostra quanto já foi consumido. A barra começa em 0% e preenche até 100% conforme o uso.</div>
+        </button>
+      </div>
+    </div>
     <div class="card">
       <div class="section-title">🖥️ Execução Oculta do CLI (Anti-Flash de Terminal)</div>
       <div class="provider-sub">
@@ -587,23 +610,23 @@
       <div class="toggle-row">
         <div>
           <strong>Alertas de limite baixo</strong>
-          <small>Avisa imediatamente quando qualquer janela cair abaixo dos limites</small>
+          <small id="cfgLowAlertsDesc">Avisa imediatamente quando qualquer janela cair abaixo dos limites</small>
         </div>
         <input type="checkbox" id="cfgLowAlerts" />
       </div>
       <div class="row-2" style="margin-top:10px;">
         <div class="field">
-          <label for="cfgWarnPct">Aviso amarelo (%)</label>
+          <label for="cfgWarnPct" id="cfgWarnPctLabel">Aviso amarelo (% restante)</label>
           <input type="number" id="cfgWarnPct" min="5" max="95" value="50" />
         </div>
         <div class="field">
-          <label for="cfgCritPct">Alerta crítico (%)</label>
+          <label for="cfgCritPct" id="cfgCritPctLabel">Alerta crítico (% restante)</label>
           <input type="number" id="cfgCritPct" min="1" max="90" value="20" />
         </div>
       </div>
       <div class="toggle-row">
         <div>
-          <strong>Avisar quando a quota renovar para 100%</strong>
+          <strong id="cfgNotifyResetTitle">Avisar quando a quota renovar para 100%</strong>
           <small>Notifica quando uma janela de 5h ou semanal resetar</small>
         </div>
         <input type="checkbox" id="cfgNotifyReset" />
@@ -693,6 +716,10 @@
       }
     }
 
+    function isUsedDisplayMode() {
+      return currentState?.config?.quotaDisplayMode === 'used';
+    }
+
     function barClass(pct) {
       if (pct >= 60) return 'fill-good';
       if (pct >= 25) return 'fill-warn';
@@ -715,16 +742,24 @@
     }
 
     function quotaSummary(groups) {
+      const usedMode = isUsedDisplayMode();
       const buckets = groups.flatMap(group => group.buckets);
-      return `<span class="quota-summary-values" title="Menor quota restante por janela">
+      const title = usedMode ? 'Maior percentual em uso por janela' : 'Menor quota restante por janela';
+      return `<span class="quota-summary-values" title="${title}">
         ${[['5h', '5h'], ['weekly', 'Semanal']].map(([window, label]) => {
-          const values = buckets.filter(bucket => bucket.window === window).map(bucket => bucket.remainingPercent);
-          return `<span>${label} <strong>${values.length ? Math.min(...values) + '%' : '—'}</strong></span>`;
+          const values = buckets
+            .filter(bucket => bucket.window === window)
+            .map(bucket => usedMode ? bucket.usedPercent : bucket.remainingPercent);
+          const summaryVal = values.length
+            ? (usedMode ? Math.max(...values) : Math.min(...values)) + '%'
+            : '—';
+          return `<span>${label} <strong>${summaryVal}</strong></span>`;
         }).join('')}
       </span>`;
     }
 
     function renderQuotaGroups(groups, accountName) {
+      const usedMode = isUsedDisplayMode();
       return groups.map(g => `
         <div class="group-block">
           <div class="group-head">
@@ -732,21 +767,26 @@
             ${g.description ? `<span class="group-meta-pill">${esc(g.description)}</span>` : ''}
           </div>
           ${g.buckets.length === 0 ? '<div class="provider-sub">Aguardando leitura de uso no Orca.</div>' : ''}
-          ${g.buckets.map(b => `
+          ${g.buckets.map(b => {
+            const fillPct = usedMode ? b.usedPercent : b.remainingPercent;
+            const primaryText = usedMode ? `${b.usedPercent}% em uso` : `${b.remainingPercent}% restante`;
+            const secondaryText = usedMode ? `Restante: ${b.remainingPercent}%` : `Usado: ${b.usedPercent}%`;
+            return `
             <div class="bucket">
               <div class="bucket-row">
                 <span>${esc(b.name)}</span>
-                <span class="bucket-pct">${b.remainingPercent}% restante</span>
+                <span class="bucket-pct">${primaryText}</span>
               </div>
               <div class="bar-track">
-                <div class="bar-fill ${barClass(b.remainingPercent)}" style="width:${b.remainingPercent}%"></div>
+                <div class="bar-fill ${barClass(b.remainingPercent)}" style="width:${fillPct}%"></div>
               </div>
               <div class="bucket-meta">
-                <span>Usado: ${b.usedPercent}%</span>
+                <span>${secondaryText}</span>
                 <span>${b.resetTimeIso ? 'Renova ' : ''}${esc(b.resetHuman)}</span>
                 ${b.observedAtIso ? `<span>Leitura do Orca: ${esc(new Date(b.observedAtIso).toLocaleString('pt-BR'))}</span>` : ''}
               </div>
-            </div>`).join('')}
+            </div>`;
+          }).join('')}
         </div>`).join('');
     }
 
@@ -766,8 +806,9 @@
       }
 
       const firstTime = snaps[0]?.fetchedAtLocal || '—';
+      const modeHint = isUsedDisplayMode() ? ' • Em uso' : '';
       document.getElementById('lastUpdateText').textContent =
-        `Atualizado às ${firstTime}${currentState.isFetching ? ' (atualizando...)' : ''} • X minimiza pra bandeja`;
+        `Atualizado às ${firstTime}${currentState.isFetching ? ' (atualizando...)' : ''}${modeHint} • X minimiza pra bandeja`;
 
       const openKeys = new Set([...wrap.querySelectorAll('details[open]')].map(el => el.dataset.quotaKey));
       wrap.innerHTML = snaps.map(s => {
@@ -818,16 +859,91 @@
       }).join('');
     }
 
+    let displayModeBusy = false;
+
+    function renderDisplayMode() {
+      const grid = document.getElementById('quotaDisplayModeGrid');
+      if (!grid || !currentState) return;
+      const activeMode = isUsedDisplayMode() ? 'used' : 'remaining';
+      grid.querySelectorAll('[data-display-mode]').forEach(btn => {
+        const mode = btn.dataset.displayMode;
+        const isActive = mode === activeMode;
+        btn.classList.toggle('active', isActive);
+        btn.disabled = displayModeBusy;
+        const badge = btn.querySelector('[data-display-badge]');
+        if (badge) {
+          badge.classList.toggle('badge-ok', isActive);
+          badge.textContent = isActive ? '● Ativo' : (mode === 'used' ? 'Invertida' : 'Padrão');
+        }
+      });
+    }
+
+    async function selectDisplayMode(mode) {
+      if (displayModeBusy) return;
+      if ((currentState?.config?.quotaDisplayMode || 'remaining') === mode) return;
+      displayModeBusy = true;
+      renderDisplayMode();
+      try {
+        const res = await api('/api/display-mode', 'POST', { mode });
+        if (res && res.ok) {
+          currentState = res;
+          chartState.timelineModeUserOverride = false;
+          syncTimelineModeFromConfig(true);
+          renderDashboard();
+          renderSettings();
+          if (chartState.data) {
+            renderTimelineChart(chartState.data);
+          }
+          showToast(mode === 'used'
+            ? '✓ Exibição alterada para 0 – 100% Em uso'
+            : '✓ Exibição alterada para 0 – 100% Restante');
+        } else {
+          showToast('Erro ao alterar modo de exibição: ' + (res?.error || 'desconhecido'));
+        }
+      } finally {
+        displayModeBusy = false;
+        renderDisplayMode();
+      }
+    }
+
     function renderSettings() {
       const cfg = currentState.config;
+      const usedMode = isUsedDisplayMode();
       document.getElementById('cfgPoll').value = cfg.pollIntervalMinutes;
       document.getElementById('cfgNotifEnabled').checked = cfg.notificationsEnabled;
       document.getElementById('cfgPeriodicEnabled').checked = cfg.periodicNotifyEnabled;
       document.getElementById('cfgPeriodicMin').value = cfg.periodicNotifyMinutes;
       document.getElementById('cfgPeriodicChanged').checked = cfg.periodicOnlyIfChanged;
       document.getElementById('cfgLowAlerts').checked = cfg.lowQuotaAlertsEnabled;
-      document.getElementById('cfgWarnPct').value = cfg.warnThresholdPercent;
-      document.getElementById('cfgCritPct').value = cfg.criticalThresholdPercent;
+      const warnInput = document.getElementById('cfgWarnPct');
+      const critInput = document.getElementById('cfgCritPct');
+      const warnLabel = document.getElementById('cfgWarnPctLabel');
+      const critLabel = document.getElementById('cfgCritPctLabel');
+      const lowAlertsDesc = document.getElementById('cfgLowAlertsDesc');
+      const notifyResetTitle = document.getElementById('cfgNotifyResetTitle');
+      if (usedMode) {
+        warnInput.min = 5;
+        warnInput.max = 95;
+        warnInput.value = 100 - cfg.warnThresholdPercent;
+        critInput.min = 10;
+        critInput.max = 99;
+        critInput.value = 100 - cfg.criticalThresholdPercent;
+        if (warnLabel) warnLabel.textContent = 'Aviso amarelo (% em uso)';
+        if (critLabel) critLabel.textContent = 'Alerta crítico (% em uso)';
+        if (lowAlertsDesc) lowAlertsDesc.textContent = 'Avisa imediatamente quando qualquer janela atingir os limites de uso';
+        if (notifyResetTitle) notifyResetTitle.textContent = 'Avisar quando a quota renovar para 0% em uso';
+      } else {
+        warnInput.min = 5;
+        warnInput.max = 95;
+        warnInput.value = cfg.warnThresholdPercent;
+        critInput.min = 1;
+        critInput.max = 90;
+        critInput.value = cfg.criticalThresholdPercent;
+        if (warnLabel) warnLabel.textContent = 'Aviso amarelo (% restante)';
+        if (critLabel) critLabel.textContent = 'Alerta crítico (% restante)';
+        if (lowAlertsDesc) lowAlertsDesc.textContent = 'Avisa imediatamente quando qualquer janela cair abaixo dos limites';
+        if (notifyResetTitle) notifyResetTitle.textContent = 'Avisar quando a quota renovar para 100%';
+      }
       document.getElementById('cfgNotifyReset').checked = cfg.notifyOnReset;
       document.getElementById('cfgSound').checked = cfg.notifySound;
       const asHint = document.getElementById('autostartHint');
@@ -837,6 +953,7 @@
           : 'Arraste um atalho do <code>AI Quota Tray.exe</code> para a pasta Inicializar (opcionalmente adicione <code>--minimized</code> no Destino).';
       }
 
+      renderDisplayMode();
       renderExecStrategies();
 
       const list = document.getElementById('providerSettingsList');
@@ -976,6 +1093,7 @@
       if (data && data.ok) {
         document.getElementById('globalErrBox').style.display = 'none';
         currentState = data;
+        syncTimelineModeFromConfig();
         renderDashboard();
         renderSettings();
       }
@@ -1009,10 +1127,20 @@
       seriesFilter: 'all',
       hourlyMetric: 'delta',   // 'delta' | 'avg_day' | 'used'
       timelineMode: 'remaining', // 'remaining' | 'used'
+      timelineModeUserOverride: false,
       hiddenSeries: new Set(),
       data: null,
       request: 0,
     };
+
+    function syncTimelineModeFromConfig(force = false) {
+      if (!force && chartState.timelineModeUserOverride) return;
+      const mode = isUsedDisplayMode() ? 'used' : 'remaining';
+      chartState.timelineMode = mode;
+      document.querySelectorAll('#timelineModeGroup .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+    }
 
     function seriesColor(idx) {
       return SERIES_PALETTE[idx % SERIES_PALETTE.length];
@@ -1809,8 +1937,13 @@
       btn.addEventListener('click', () => {
         document.querySelectorAll('#timelineModeGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
         chartState.timelineMode = btn.dataset.mode;
+        chartState.timelineModeUserOverride = true;
         if (chartState.data) renderTimelineChart(chartState.data);
       });
+    });
+
+    document.querySelectorAll('#quotaDisplayModeGrid [data-display-mode]').forEach(btn => {
+      btn.addEventListener('click', () => selectDisplayMode(btn.dataset.displayMode));
     });
 
     document.getElementById('btnReloadCharts').addEventListener('click', loadHistory);
@@ -1877,15 +2010,26 @@
         providers[p.id] = { enabled: en, cliPath: cli, extra: prevExtra };
       });
 
+      const usedMode = isUsedDisplayMode();
+      const warnInputVal = parseInt(document.getElementById('cfgWarnPct').value, 10);
+      const critInputVal = parseInt(document.getElementById('cfgCritPct').value, 10);
+      const warnThresholdPercent = usedMode
+        ? 100 - Math.min(95, Math.max(5, Number.isNaN(warnInputVal) ? 50 : warnInputVal))
+        : Math.min(95, Math.max(5, Number.isNaN(warnInputVal) ? 50 : warnInputVal));
+      const criticalThresholdPercent = usedMode
+        ? 100 - Math.min(99, Math.max(10, Number.isNaN(critInputVal) ? 80 : critInputVal))
+        : Math.min(90, Math.max(1, Number.isNaN(critInputVal) ? 20 : critInputVal));
+
       const payload = {
         pollIntervalMinutes: Math.max(1, Number(document.getElementById('cfgPoll').value) || 10),
+        quotaDisplayMode: currentState.config?.quotaDisplayMode || 'remaining',
         notificationsEnabled: document.getElementById('cfgNotifEnabled').checked,
         periodicNotifyEnabled: document.getElementById('cfgPeriodicEnabled').checked,
         periodicNotifyMinutes: Math.max(1, Number(document.getElementById('cfgPeriodicMin').value) || 60),
         periodicOnlyIfChanged: document.getElementById('cfgPeriodicChanged').checked,
         lowQuotaAlertsEnabled: document.getElementById('cfgLowAlerts').checked,
-        warnThresholdPercent: Math.min(95, Math.max(5, Number(document.getElementById('cfgWarnPct').value) || 50)),
-        criticalThresholdPercent: Math.min(90, Math.max(1, Number(document.getElementById('cfgCritPct').value) || 20)),
+        warnThresholdPercent,
+        criticalThresholdPercent,
         notifyOnReset: document.getElementById('cfgNotifyReset').checked,
         notifySound: document.getElementById('cfgSound').checked,
         startWithWindows: Boolean(currentState.autostartEnabled),

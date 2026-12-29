@@ -6,11 +6,56 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuotaDisplayMode {
+    #[default]
+    Remaining,
+    Used,
+}
+
+impl QuotaDisplayMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Remaining => "remaining",
+            Self::Used => "used",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Remaining => "0 – 100% Restante",
+            Self::Used => "0 – 100% Em uso",
+        }
+    }
+
+    pub fn is_used(self) -> bool {
+        matches!(self, Self::Used)
+    }
+
+    pub fn display_percent(self, remaining_percent: u8) -> u8 {
+        let clamped = remaining_percent.min(100);
+        match self {
+            Self::Remaining => clamped,
+            Self::Used => 100u8.saturating_sub(clamped),
+        }
+    }
+
+    pub fn display_bucket_percent(self, remaining_percent: u8, used_percent: u8) -> u8 {
+        match self {
+            Self::Remaining => remaining_percent.min(100),
+            Self::Used => used_percent.min(100),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     #[serde(default = "default_poll_minutes")]
     pub poll_interval_minutes: u32,
+    #[serde(default)]
+    pub quota_display_mode: QuotaDisplayMode,
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
     #[serde(default = "default_true")]
@@ -64,6 +109,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             poll_interval_minutes: default_poll_minutes(),
+            quota_display_mode: QuotaDisplayMode::default(),
             notifications_enabled: true,
             periodic_notify_enabled: true,
             periodic_notify_minutes: default_periodic_minutes(),
@@ -136,4 +182,39 @@ pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         format!("Erro ao salvar config: {}", e)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_config_without_display_mode_defaults_to_remaining() {
+        let legacy_json = r#"{
+            "pollIntervalMinutes": 15,
+            "notificationsEnabled": true
+        }"#;
+        let cfg: AppConfig = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(cfg.quota_display_mode, QuotaDisplayMode::Remaining);
+        assert_eq!(cfg.poll_interval_minutes, 15);
+    }
+
+    #[test]
+    fn display_mode_serializes_and_inverts_percent() {
+        let mut cfg = AppConfig::default();
+        cfg.quota_display_mode = QuotaDisplayMode::Used;
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains("\"quotaDisplayMode\":\"used\""));
+
+        let parsed: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.quota_display_mode, QuotaDisplayMode::Used);
+        assert!(parsed.quota_display_mode.is_used());
+
+        assert_eq!(QuotaDisplayMode::Remaining.display_percent(80), 80);
+        assert_eq!(QuotaDisplayMode::Used.display_percent(80), 20);
+        assert_eq!(QuotaDisplayMode::Used.display_percent(100), 0);
+        assert_eq!(QuotaDisplayMode::Used.display_percent(0), 100);
+        assert_eq!(QuotaDisplayMode::Remaining.display_bucket_percent(37, 63), 37);
+        assert_eq!(QuotaDisplayMode::Used.display_bucket_percent(37, 63), 63);
+    }
 }
