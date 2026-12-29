@@ -1,0 +1,336 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Manter a release em rascunho para revisão antes de publicar"
+        type: boolean
+        required: false
+        default: false
+      prerelease:
+        description: "Marcar como pré-lançamento (ignorado pelo auto-updater estável)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test, sign and publish Windows release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve version and check idempotency
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $cargoToml = Get-Content -Raw -LiteralPath 'Cargo.toml'
+          if ($cargoToml -notmatch '(?ms)^\[package\].*?^version\s*=\s*"(\d+\.\d+\.\d+)"') {
+            throw 'Não foi possível ler uma versão SemVer (X.Y.Z) em [package] no Cargo.toml.'
+          }
+          $version = $Matches[1]
+          $tag = "v$version"
+          $sha = $env:GITHUB_SHA
+
+          Write-Host "Versão em Cargo.toml: $version (tag $tag, commit $sha)"
+
+          $releasesJson = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=50"
+          $releases = $releasesJson | ConvertFrom-Json
+
+          # 1. Idempotência: se já existe release publicada apontando para este SHA, encerra com sucesso.
+          foreach ($rel in $releases) {
+            if ($rel.draft) { continue }
+            $relCommit = (git rev-parse -q --verify "$($rel.tag_name)^{commit}" 2>$null)
+            if ($relCommit -eq $sha) {
+              Write-Host "Release publicada $($rel.tag_name) já corresponde ao commit $sha. Nada a publicar."
+              "skip=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+              "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+              "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+              exit 0
+            }
+          }
+
+          # 2. Proteção de histórico: não publica commit ancestral sobre uma release estável mais recente.
+          $latestStable = $releases | Where-Object { -not $_.draft -and -not $_.prerelease } | Select-Object -First 1
+          if ($latestStable) {
+            $latestCommit = (git rev-parse -q --verify "$($latestStable.tag_name)^{commit}" 2>$null)
+            if ($latestCommit -and $latestCommit -ne $sha) {
+              git merge-base --is-ancestor $sha $latestCommit
+              if ($LASTEXITCODE -eq 0) {
+                throw "O commit atual ($sha) é ancestral da release estável $($latestStable.tag_name) ($latestCommit). Abortando para não sobrescrever uma versão mais recente."
+              }
+            }
+          }
+
+          # 3. Proteção de tag: nunca recicla uma versão já publicada em outro commit.
+          $existingTagCommit = (git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>$null)
+          if ($existingTagCommit -and $existingTagCommit -ne $sha) {
+            throw "A tag $tag já existe no commit $existingTagCommit. Incremente a versão em Cargo.toml antes de publicar."
+          }
+
+          $publishedSameTag = $releases | Where-Object { -not $_.draft -and $_.tag_name -eq $tag } | Select-Object -First 1
+          if ($publishedSameTag) {
+            throw "A release $tag já foi publicada. Incremente a versão em Cargo.toml em vez de substituir uma versão estável."
+          }
+
+          # 4. Se houver rascunho anterior abandonado com a mesma tag, marca para limpeza antes de recriar.
+          $staleDraft = $releases | Where-Object { $_.draft -and $_.tag_name -eq $tag } | Select-Object -First 1
+          $staleDraftId = if ($staleDraft) { "$($staleDraft.id)" } else { "" }
+
+          "skip=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "stale_draft_id=$staleDraftId" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Verify signing configuration
+        id: cert
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $updaterRs = Get-Content -Raw -LiteralPath 'src/updater.rs'
+          if ($updaterRs -notmatch 'const\s+CERT_SHA256:\s*&str\s*=\s*"([0-9A-Fa-f]{64})"') {
+            throw 'Não foi possível localizar CERT_SHA256 em src/updater.rs.'
+          }
+          $expectedCert = $Matches[1].ToUpperInvariant()
+
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PFX_BASE64) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
+            throw "Secrets de assinatura Authenticode ausentes (WINDOWS_CERT_PFX_BASE64 e/ou WINDOWS_CERT_PASSWORD). O auto-updater valida CERT_SHA256 ($expectedCert) em src/updater.rs; configure os secrets em Settings -> Secrets and variables -> Actions antes de executar a release."
+          }
+
+          "expected_sha256=$expectedCert" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Setup Rust toolchain
+        if: steps.meta.outputs.skip != 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        if: steps.meta.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run release test suite
+        if: steps.meta.outputs.skip != 'true'
+        run: cargo test --release --locked
+
+      - name: Build release binary
+        if: steps.meta.outputs.skip != 'true'
+        run: cargo build --release --locked
+
+      - name: Sign and verify Windows executable
+        id: sign
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ steps.cert.outputs.expected_sha256 }}
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $targetExe = Join-Path $PWD 'target\release\ai-quota-tray.exe'
+          $assetPath = Join-Path $PWD 'AI.Quota.Tray.exe'
+          if (-not (Test-Path -LiteralPath $targetExe)) {
+            throw "Executável compilado não encontrado em $targetExe"
+          }
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'release-signing.pfx'
+          $cerPath = Join-Path $env:RUNNER_TEMP 'release-signing.cer'
+          $importedThumbprint = $null
+
+          try {
+            $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64.Trim())
+            [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+
+            $secPwd = ConvertTo-SecureString -String $env:WINDOWS_CERT_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secPwd |
+              Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+            if (-not $cert) {
+              throw 'Nenhum certificado com chave privada encontrado no PFX informado.'
+            }
+            $importedThumbprint = $cert.Thumbprint
+
+            # Confirma que o certificado importado corresponde exatamente ao esperado pelo auto-updater.
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+              $actualCertSha256 = ([BitConverter]::ToString($sha.ComputeHash($cert.RawData)).Replace('-', '')).ToUpperInvariant()
+            } finally { $sha.Dispose() }
+            if ($actualCertSha256 -ne $env:EXPECTED_CERT_SHA256) {
+              throw "SHA-256 do certificado importado ($actualCertSha256) diverge de CERT_SHA256 em src/updater.rs ($env:EXPECTED_CERT_SHA256)."
+            }
+
+            # Confia na chave pública no runner efêmero para validar a cadeia Authenticode igual ao instalador.
+            Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
+            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' | Out-Null
+
+            $signed = $false
+            foreach ($tsa in @('http://timestamp.digicert.com', 'http://timestamp.sectigo.com')) {
+              try {
+                $sig = Set-AuthenticodeSignature -FilePath $targetExe -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa
+                if ($sig.Status -eq 'Valid') {
+                  Write-Host "Assinado com timestamp via $tsa"
+                  $signed = $true
+                  break
+                }
+              } catch {
+                Write-Warning "Falha no servidor de timestamp ${tsa}: $($_.Exception.Message)"
+              }
+            }
+            if (-not $signed) {
+              $sig = Set-AuthenticodeSignature -FilePath $targetExe -Certificate $cert -HashAlgorithm SHA256
+              if ($sig.Status -ne 'Valid') {
+                throw "Falha ao assinar executável. Status Authenticode: $($sig.Status) ($($sig.StatusMessage))"
+              }
+            }
+
+            Copy-Item -LiteralPath $targetExe -Destination $assetPath -Force
+
+            # Verificações espelhando src/install-update.ps1
+            $verifySig = Get-AuthenticodeSignature -LiteralPath $assetPath
+            if ($verifySig.Status -ne 'Valid') {
+              throw "Verificação Authenticode falhou no artefato final: $($verifySig.Status)"
+            }
+            $sha2 = [Security.Cryptography.SHA256]::Create()
+            try {
+              $signerSha = ([BitConverter]::ToString($sha2.ComputeHash($verifySig.SignerCertificate.RawData)).Replace('-', '')).ToUpperInvariant()
+            } finally { $sha2.Dispose() }
+            if ($signerSha -ne $env:EXPECTED_CERT_SHA256) {
+              throw "Assinante inesperado no artefato final ($signerSha)."
+            }
+
+            $fileItem = Get-Item -LiteralPath $assetPath
+            if ($fileItem.VersionInfo.ProductVersion -ne $env:EXPECTED_VERSION) {
+              throw "ProductVersion do executável ($($fileItem.VersionInfo.ProductVersion)) diverge de Cargo.toml ($env:EXPECTED_VERSION)."
+            }
+            if ($fileItem.Length -lt 1 -or $fileItem.Length -gt 67108864) {
+              throw "Tamanho do artefato fora do limite aceito pelo updater: $($fileItem.Length) bytes."
+            }
+
+            $assetHash = (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "Artefato verificado: AI.Quota.Tray.exe ($($fileItem.Length) bytes, sha256:$assetHash)"
+
+            "asset_sha256=$assetHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "asset_size=$($fileItem.Length)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } finally {
+            Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $cerPath -Force -ErrorAction SilentlyContinue
+            if ($importedThumbprint) {
+              Remove-Item -Path "Cert:\CurrentUser\My\$importedThumbprint" -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Create draft release, validate asset and publish
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          STALE_DRAFT_ID: ${{ steps.meta.outputs.stale_draft_id }}
+          ASSET_SHA256: ${{ steps.sign.outputs.asset_sha256 }}
+          ASSET_SIZE: ${{ steps.sign.outputs.asset_size }}
+          KEEP_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
+          IS_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if (-not [string]::IsNullOrWhiteSpace($env:STALE_DRAFT_ID)) {
+            Write-Host "Removendo rascunho anterior abandonado (ID $env:STALE_DRAFT_ID) para $env:TAG..."
+            gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$env:STALE_DRAFT_ID"
+          }
+
+          $createArgs = @(
+            'release', 'create', $env:TAG,
+            'AI.Quota.Tray.exe#Executável Windows assinado',
+            '--draft',
+            '--target', $env:GITHUB_SHA,
+            '--title', "AI Quota Tray $env:VERSION",
+            '--generate-notes'
+          )
+          if ($env:IS_PRERELEASE -eq 'true') {
+            $createArgs += '--prerelease'
+          }
+
+          Write-Host "Criando rascunho da release $env:TAG..."
+          & gh @createArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao criar rascunho da release $env:TAG."
+          }
+
+          $releases = (gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20") | ConvertFrom-Json
+          $draft = $releases | Where-Object { $_.draft -and $_.tag_name -eq $env:TAG } | Select-Object -First 1
+          if (-not $draft) {
+            throw "Rascunho recém-criado para $env:TAG não encontrado na API do GitHub."
+          }
+
+          $asset = $draft.assets | Where-Object { $_.name -eq 'AI.Quota.Tray.exe' } | Select-Object -First 1
+          if (-not $asset) {
+            throw 'Asset AI.Quota.Tray.exe não encontrado no rascunho da release.'
+          }
+          if ($asset.state -ne 'uploaded') {
+            throw "Estado inesperado do asset no rascunho: $($asset.state)"
+          }
+          if ([int64]$asset.size -ne [int64]$env:ASSET_SIZE) {
+            throw "Tamanho do asset no GitHub ($($asset.size)) diverge do local ($env:ASSET_SIZE)."
+          }
+          $expectedDigest = "sha256:$env:ASSET_SHA256"
+          if (-not $asset.digest -or ($asset.digest.ToLowerInvariant() -ne $expectedDigest)) {
+            throw "Digest do asset no GitHub ($($asset.digest)) ausente ou divergente do local ($expectedDigest)."
+          }
+
+          if ($env:KEEP_DRAFT -eq 'true') {
+            Write-Host "Release $env:TAG mantida em rascunho conforme solicitado: $($draft.html_url)"
+            @(
+              "### Release $env:TAG criada em rascunho"
+              "- **Commit:** ``$env:GITHUB_SHA``"
+              "- **Artefato:** ``AI.Quota.Tray.exe`` ($env:ASSET_SIZE bytes)"
+              "- **SHA-256:** ``$env:ASSET_SHA256``"
+              "- **Link:** $($draft.html_url)"
+            ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+
+          $makeLatest = if ($env:IS_PRERELEASE -eq 'true') { 'false' } else { 'true' }
+          Write-Host "Publicando release $env:TAG (ID $($draft.id), make_latest=$makeLatest)..."
+          $published = (gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($draft.id)" `
+            -F draft=false `
+            -f "make_latest=$makeLatest") | ConvertFrom-Json
+
+          $pubAsset = $published.assets | Where-Object { $_.name -eq 'AI.Quota.Tray.exe' } | Select-Object -First 1
+          $expectedUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/AI.Quota.Tray.exe"
+          if ($published.draft -or $published.tag_name -ne $env:TAG -or -not $pubAsset -or $pubAsset.browser_download_url -ne $expectedUrl) {
+            throw "Validação pós-publicação falhou para $env:TAG."
+          }
+
+          Write-Host "Release $env:TAG publicada com sucesso: $($published.html_url)"
+          @(
+            "### Release $env:TAG publicada"
+            "- **Commit:** ``$env:GITHUB_SHA``"
+            "- **Artefato:** ``AI.Quota.Tray.exe`` ($env:ASSET_SIZE bytes)"
+            "- **SHA-256:** ``$env:ASSET_SHA256``"
+            "- **URL:** $($published.html_url)"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
