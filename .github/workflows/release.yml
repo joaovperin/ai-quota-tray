@@ -46,6 +46,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
+          function Resolve-GitCommit([string]$Ref) {
+            $out = (& git rev-parse -q --verify "$Ref^{commit}" 2>$null)
+            $code = $LASTEXITCODE
+            $global:LASTEXITCODE = 0
+            if ($code -eq 0 -and $out) { return "$out".Trim() }
+            return $null
+          }
+
           $cargoToml = Get-Content -Raw -LiteralPath 'Cargo.toml'
           if ($cargoToml -notmatch '(?ms)^\[package\].*?^version\s*=\s*"(\d+\.\d+\.\d+)"') {
             throw 'Não foi possível ler uma versão SemVer (X.Y.Z) em [package] no Cargo.toml.'
@@ -56,13 +64,16 @@ jobs:
 
           Write-Host "Versão em Cargo.toml: $version (tag $tag, commit $sha)"
 
-          $releasesJson = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=50"
-          $releases = $releasesJson | ConvertFrom-Json
+          $releasesJson = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=50"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Falha ao consultar releases existentes na API do GitHub.'
+          }
+          $releases = @($releasesJson | ConvertFrom-Json)
 
           # 1. Idempotência: se já existe release publicada apontando para este SHA, encerra com sucesso.
           foreach ($rel in $releases) {
             if ($rel.draft) { continue }
-            $relCommit = (git rev-parse -q --verify "$($rel.tag_name)^{commit}" 2>$null)
+            $relCommit = Resolve-GitCommit $rel.tag_name
             if ($relCommit -eq $sha) {
               Write-Host "Release publicada $($rel.tag_name) já corresponde ao commit $sha. Nada a publicar."
               "skip=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -75,17 +86,19 @@ jobs:
           # 2. Proteção de histórico: não publica commit ancestral sobre uma release estável mais recente.
           $latestStable = $releases | Where-Object { -not $_.draft -and -not $_.prerelease } | Select-Object -First 1
           if ($latestStable) {
-            $latestCommit = (git rev-parse -q --verify "$($latestStable.tag_name)^{commit}" 2>$null)
+            $latestCommit = Resolve-GitCommit $latestStable.tag_name
             if ($latestCommit -and $latestCommit -ne $sha) {
-              git merge-base --is-ancestor $sha $latestCommit
-              if ($LASTEXITCODE -eq 0) {
+              & git merge-base --is-ancestor $sha $latestCommit
+              $isAncestor = ($LASTEXITCODE -eq 0)
+              $global:LASTEXITCODE = 0
+              if ($isAncestor) {
                 throw "O commit atual ($sha) é ancestral da release estável $($latestStable.tag_name) ($latestCommit). Abortando para não sobrescrever uma versão mais recente."
               }
             }
           }
 
           # 3. Proteção de tag: nunca recicla uma versão já publicada em outro commit.
-          $existingTagCommit = (git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>$null)
+          $existingTagCommit = Resolve-GitCommit "refs/tags/$tag"
           if ($existingTagCommit -and $existingTagCommit -ne $sha) {
             throw "A tag $tag já existe no commit $existingTagCommit. Incremente a versão em Cargo.toml antes de publicar."
           }
@@ -103,6 +116,7 @@ jobs:
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "stale_draft_id=$staleDraftId" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          exit 0
 
       - name: Verify signing configuration
         id: cert
@@ -183,10 +197,10 @@ jobs:
               throw "SHA-256 do certificado importado ($actualCertSha256) diverge de CERT_SHA256 em src/updater.rs ($env:EXPECTED_CERT_SHA256)."
             }
 
-            # Confia na chave pública no runner efêmero para validar a cadeia Authenticode igual ao instalador.
+            # Confia na chave pública no store LocalMachine do runner efêmero (sem prompt interativo) para validar a cadeia Authenticode igual ao instalador.
             Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
-            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
-            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' | Out-Null
+            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+            Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\LocalMachine\TrustedPublisher' | Out-Null
 
             $signed = $false
             foreach ($tsa in @('http://timestamp.digicert.com', 'http://timestamp.sectigo.com')) {
@@ -241,6 +255,8 @@ jobs:
             Remove-Item -LiteralPath $cerPath -Force -ErrorAction SilentlyContinue
             if ($importedThumbprint) {
               Remove-Item -Path "Cert:\CurrentUser\My\$importedThumbprint" -Force -ErrorAction SilentlyContinue
+              Remove-Item -Path "Cert:\LocalMachine\Root\$importedThumbprint" -Force -ErrorAction SilentlyContinue
+              Remove-Item -Path "Cert:\LocalMachine\TrustedPublisher\$importedThumbprint" -Force -ErrorAction SilentlyContinue
             }
           }
 
@@ -260,7 +276,10 @@ jobs:
 
           if (-not [string]::IsNullOrWhiteSpace($env:STALE_DRAFT_ID)) {
             Write-Host "Removendo rascunho anterior abandonado (ID $env:STALE_DRAFT_ID) para $env:TAG..."
-            gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$env:STALE_DRAFT_ID"
+            & gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$env:STALE_DRAFT_ID"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao remover rascunho anterior (ID $env:STALE_DRAFT_ID)."
+            }
           }
 
           $createArgs = @(
@@ -281,7 +300,11 @@ jobs:
             throw "Falha ao criar rascunho da release $env:TAG."
           }
 
-          $releases = (gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20") | ConvertFrom-Json
+          $releasesJson = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Falha ao consultar rascunhos na API do GitHub.'
+          }
+          $releases = @($releasesJson | ConvertFrom-Json)
           $draft = $releases | Where-Object { $_.draft -and $_.tag_name -eq $env:TAG } | Select-Object -First 1
           if (-not $draft) {
             throw "Rascunho recém-criado para $env:TAG não encontrado na API do GitHub."
@@ -316,9 +339,13 @@ jobs:
 
           $makeLatest = if ($env:IS_PRERELEASE -eq 'true') { 'false' } else { 'true' }
           Write-Host "Publicando release $env:TAG (ID $($draft.id), make_latest=$makeLatest)..."
-          $published = (gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($draft.id)" `
+          $publishedJson = & gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($draft.id)" `
             -F draft=false `
-            -f "make_latest=$makeLatest") | ConvertFrom-Json
+            -f "make_latest=$makeLatest"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao publicar rascunho da release $env:TAG."
+          }
+          $published = $publishedJson | ConvertFrom-Json
 
           $pubAsset = $published.assets | Where-Object { $_.name -eq 'AI.Quota.Tray.exe' } | Select-Object -First 1
           $expectedUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/AI.Quota.Tray.exe"
