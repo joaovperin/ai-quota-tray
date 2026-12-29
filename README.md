@@ -4,7 +4,8 @@ Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Window
 
 ## Recursos
 
-- **Ícone dinâmico na bandeja do Windows:** anel circular proporcional à quota restante com cor automática (verde ≥ 60%, amarelo 25–59%, vermelho < 25%) e tooltip ao passar o mouse.
+- **Ícone dinâmico na bandeja do Windows:** anel circular proporcional à quota (configurável entre **0–100% restante** ou **0–100% em uso**) com cor automática de saúde (verde ≥ 60% restante, amarelo 25–59%, vermelho < 25%) e tooltip ao passar o mouse.
+- **Modo de exibição por usuário:** em **Configurações → Exibição da Quota** (`quotaDisplayMode` no `config.json`), alterne entre **0–100% Restante** (barra cheia esvaziando) e **0–100% Em uso** (barra vazia preenchendo), aplicado às barras/resumos do painel, ícone/tooltip/menu da bandeja, notificações e modo inicial do gráfico de evolução.
 - **Painel recolhível:** Agy e Codex mostram um resumo de 5 horas e semanal mesmo fechados. Quando há várias contas, cada conta tem sua própria seção. Os resumos mostram o menor percentual restante de cada janela.
 - **Zero peso em segundo plano:** a janela de Painel/Configurações só é criada quando você clica no ícone e é destruída ao fechar, mantendo o app silencioso na tray.
 - **Notificações nativas configuráveis:**

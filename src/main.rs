@@ -13,7 +13,7 @@ mod tray_icon_gen;
 mod updater;
 
 use chrono::{Local, Utc};
-use config::AppConfig;
+use config::{AppConfig, QuotaDisplayMode};
 use db::{HistoryFilter, QuotaDb};
 use hidden_exec::ExecStrategy;
 use http::{Response, StatusCode};
@@ -123,7 +123,7 @@ impl SharedState {
             if cfg.notifications_enabled && !manual {
                 let _ = send_toast(&self.logger, "Atualização do AI Quota Tray",
                     &format!("A versão {version} está disponível."),
-                    Some("Abra Configurações para baixar e instalar."), cfg.notify_sound, None);
+                    Some("Abra Configurações para baixar e instalar."), cfg.notify_sound, None, cfg.quota_display_mode);
             }
         }
     }
@@ -398,7 +398,7 @@ fn compute_headline_percent(snaps: &[ProviderSnapshot]) -> Option<u8> {
     min_short.or(min_any)
 }
 
-fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
+fn build_tooltip(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> String {
     if snaps.is_empty() {
         return "AI Quota Tray - Consultando...".into();
     }
@@ -407,10 +407,15 @@ fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
         .find(|s| s.enabled)
         .map(|s| s.fetched_at_local.as_str())
         .unwrap_or("");
-    let header = if updated_at.len() >= 5 {
-        format!("AI Quota Tray ({})", &updated_at[..5])
+    let mode_tag = if cfg.quota_display_mode.is_used() {
+        " - Em uso"
     } else {
-        "AI Quota Tray".to_string()
+        ""
+    };
+    let header = if updated_at.len() >= 5 {
+        format!("AI Quota Tray{} ({})", mode_tag, &updated_at[..5])
+    } else {
+        format!("AI Quota Tray{}", mode_tag)
     };
     let mut lines = vec![header];
     for s in snaps {
@@ -440,7 +445,10 @@ fn build_tooltip(snaps: &[ProviderSnapshot]) -> String {
                         "monthly" => "Mês",
                         o => o,
                     };
-                    format!("{} {}%", w, b.remaining_percent)
+                    let pct = cfg
+                        .quota_display_mode
+                        .display_bucket_percent(b.remaining_percent, b.used_percent);
+                    format!("{} {}%", w, pct)
                 })
                 .collect();
             if !parts.is_empty() {
@@ -488,10 +496,20 @@ fn build_tray_menu(cfg: &AppConfig, snaps: &[ProviderSnapshot]) -> Menu {
                         } else {
                             "🔴"
                         };
-                        let label = format!(
-                            "{} {} • {}: {}% ({})",
-                            dot, g.name, b.name, b.remaining_percent, b.reset_human
-                        );
+                        let pct = cfg
+                            .quota_display_mode
+                            .display_bucket_percent(b.remaining_percent, b.used_percent);
+                        let label = if cfg.quota_display_mode.is_used() {
+                            format!(
+                                "{} {} • {}: {}% em uso ({})",
+                                dot, g.name, b.name, pct, b.reset_human
+                            )
+                        } else {
+                            format!(
+                                "{} {} • {}: {}% ({})",
+                                dot, g.name, b.name, pct, b.reset_human
+                            )
+                        };
                         let _ = menu.append(&MenuItem::new(&label, false, None));
                     }
                 }
@@ -615,7 +633,7 @@ fn update_tray_visuals(tray: &TrayIcon, shared: &SharedState) {
     let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
 
     let headline = compute_headline_percent(&snaps);
-    let (rgba, w, h) = tray_icon_gen::render_tray_rgba(headline);
+    let (rgba, w, h) = tray_icon_gen::render_tray_rgba(headline, cfg.quota_display_mode);
     if let Ok(icon) = TrayIconImage::from_rgba(rgba, w, h) {
         if let Err(e) = tray.set_icon(Some(icon)) {
             shared
@@ -623,7 +641,7 @@ fn update_tray_visuals(tray: &TrayIcon, shared: &SharedState) {
                 .warn("TRAY_ICON_UPDATE_WARN", &format!("Falha ao atualizar ícone: {}", e), None);
         }
     }
-    let _ = tray.set_tooltip(Some(build_tooltip(&snaps)));
+    let _ = tray.set_tooltip(Some(build_tooltip(&cfg, &snaps)));
     let menu = build_tray_menu(&cfg, &snaps);
     tray.set_menu(Some(Box::new(menu)));
 }
@@ -698,7 +716,7 @@ fn main() {
 
     // Cria a janela e o WebView2 UMA ÚNICA VEZ ANTES do event_loop.run()
     // (evita tela branca, evita conflito de WebView2 e permite ocultar instantaneamente no X!)
-    let (init_rgba, iw, ih) = tray_icon_gen::render_tray_rgba(None);
+    let (init_rgba, iw, ih) = tray_icon_gen::render_tray_rgba(None, initial_cfg.quota_display_mode);
     let mut wb = WindowBuilder::new()
         .with_title(WINDOW_TITLE)
         .with_inner_size(LogicalSize::new(700.0, 760.0))
@@ -817,7 +835,7 @@ fn main() {
                         let cfg = st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         let snaps = st.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         let headline = compute_headline_percent(&snaps);
-                        let tip = build_tooltip(&snaps);
+                        let tip = build_tooltip(&cfg, &snaps);
                         let lines: Vec<&str> = tip.lines().skip(1).collect();
                         let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo na bandeja!");
                         let l2 = lines.get(1).copied();
@@ -828,6 +846,7 @@ fn main() {
                             l2,
                             cfg.notify_sound,
                             headline,
+                            cfg.quota_display_mode,
                         ) {
                             Ok(_) => json_resp(200, json!({ "ok": true })),
                             Err(e) => json_resp(500, json!({ "ok": false, "error": e })),
@@ -962,6 +981,47 @@ fn main() {
                         }
                         Err(e) => json_resp(400, json!({ "ok": false, "error": e.to_string() })),
                     },
+                    ("POST", "/api/display-mode") => match serde_json::from_slice::<Value>(&body) {
+                        Ok(v) => {
+                            let mode_res: Result<QuotaDisplayMode, _> = serde_json::from_value(
+                                v.get("mode").cloned().unwrap_or(Value::Null),
+                            );
+                            match mode_res {
+                                Ok(mode) => {
+                                    let mut next_cfg =
+                                        st.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                    next_cfg.quota_display_mode = mode;
+                                    if let Err(e) = config::save_config(&next_cfg) {
+                                        st.logger.error("CONFIG_SAVE_FAILED", &e, None);
+                                        return responder.respond(json_resp(
+                                            500,
+                                            json!({ "ok": false, "error": e }),
+                                        ));
+                                    }
+                                    {
+                                        let mut guard =
+                                            st.config.lock().unwrap_or_else(|e| e.into_inner());
+                                        *guard = next_cfg;
+                                    }
+                                    st.logger.info(
+                                        "DISPLAY_MODE_CHANGED",
+                                        &format!(
+                                            "Modo de exibição da quota alterado para: {}",
+                                            mode.display_name()
+                                        ),
+                                        Some(json!({ "quotaDisplayMode": mode.as_str() })),
+                                    );
+                                    let _ = st.proxy.send_event(UserEvent::ConfigChanged);
+                                    json_resp(200, st.state_json())
+                                }
+                                Err(e) => json_resp(
+                                    400,
+                                    json!({ "ok": false, "error": format!("Modo de exibição inválido: {}", e) }),
+                                ),
+                            }
+                        }
+                        Err(e) => json_resp(400, json!({ "ok": false, "error": e.to_string() })),
+                    },
                     ("POST", "/api/config") => match serde_json::from_slice::<AppConfig>(&body) {
                         Ok(next_cfg) => {
                             if let Err(e) = config::save_config(&next_cfg) {
@@ -973,6 +1033,7 @@ fn main() {
                                 "Configurações atualizadas pelo usuário.",
                                 Some(json!({
                                     "pollIntervalMinutes": next_cfg.poll_interval_minutes,
+                                    "quotaDisplayMode": next_cfg.quota_display_mode.as_str(),
                                     "notificationsEnabled": next_cfg.notifications_enabled,
                                     "periodicNotifyMinutes": next_cfg.periodic_notify_minutes,
                                     "cliExecStrategy": next_cfg.cli_exec_strategy.as_str()
@@ -1155,7 +1216,7 @@ fn main() {
                     let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let headline = compute_headline_percent(&snaps);
-                    let tip = build_tooltip(&snaps);
+                    let tip = build_tooltip(&cfg, &snaps);
                     let lines: Vec<&str> = tip.lines().skip(1).collect();
                     let l1 = lines.first().copied().unwrap_or("Monitor de quota ativo!");
                     let l2 = lines.get(1).copied();
@@ -1166,6 +1227,7 @@ fn main() {
                         l2,
                         cfg.notify_sound,
                         headline,
+                        cfg.quota_display_mode,
                     );
                 }
                 ID_TOGGLE_AUTOSTART => {
@@ -1208,4 +1270,71 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::{QuotaBucket, QuotaGroup};
+
+    fn sample_snapshots() -> Vec<ProviderSnapshot> {
+        vec![ProviderSnapshot {
+            provider_id: "codex".into(),
+            provider_name: "OpenAI Codex (ChatGPT)".into(),
+            provider_description: String::new(),
+            settings_url: None,
+            enabled: true,
+            ok: true,
+            error: None,
+            fetched_at_iso: "2026-12-28T15:00:00Z".into(),
+            fetched_at_local: "12:00:00".into(),
+            groups: vec![QuotaGroup {
+                name: "Codex".into(),
+                description: None,
+                account_id: None,
+                buckets: vec![
+                    QuotaBucket {
+                        id: "codex-5h".into(),
+                        name: "Limite 5 horas".into(),
+                        window: "5h".into(),
+                        remaining_fraction: 0.37,
+                        remaining_percent: 37,
+                        used_percent: 63,
+                        reset_time_iso: None,
+                        reset_human: "em 2h".into(),
+                        observed_at_iso: None,
+                        description: None,
+                    },
+                    QuotaBucket {
+                        id: "codex-weekly".into(),
+                        name: "Limite Semanal".into(),
+                        window: "weekly".into(),
+                        remaining_fraction: 0.82,
+                        remaining_percent: 82,
+                        used_percent: 18,
+                        reset_time_iso: None,
+                        reset_human: "em 3d".into(),
+                        observed_at_iso: None,
+                        description: None,
+                    },
+                ],
+            }],
+        }]
+    }
+
+    #[test]
+    fn tooltip_respects_display_mode() {
+        let snaps = sample_snapshots();
+
+        let mut cfg = AppConfig::default();
+        cfg.quota_display_mode = QuotaDisplayMode::Remaining;
+        let tip_rem = build_tooltip(&cfg, &snaps);
+        assert!(tip_rem.starts_with("AI Quota Tray (12:00)\n"));
+        assert!(tip_rem.contains("Codex: 5h 37% | Sem 82%"));
+
+        cfg.quota_display_mode = QuotaDisplayMode::Used;
+        let tip_used = build_tooltip(&cfg, &snaps);
+        assert!(tip_used.starts_with("AI Quota Tray - Em uso (12:00)\n"));
+        assert!(tip_used.contains("Codex: 5h 63% | Sem 18%"));
+    }
 }
