@@ -2,6 +2,9 @@
 
 Monitor ultra-leve em **Rust** para a bandeja do sistema (System Tray) do Windows, com ícone dinâmico de uso, notificações nativas (Toast), painel de configurações sob demanda e arquitetura extensível para múltiplos provedores de IA.
 
+🌐 **Página do projeto (GitHub Pages):** https://joaovperin.github.io/ai-quota-tray/  
+⬇️ **Download direto (última release estável):** [AI.Quota.Tray.exe](https://github.com/joaovperin/ai-quota-tray/releases/latest/download/AI.Quota.Tray.exe) · [Todas as releases](https://github.com/joaovperin/ai-quota-tray/releases)
+
 ## Recursos
 
 - **Ícone dinâmico na bandeja do Windows:** anel circular proporcional à quota (configurável entre **0–100% restante** ou **0–100% em uso**) com cor automática de saúde (verde ≥ 60% restante, amarelo 25–59%, vermelho < 25%) e tooltip ao passar o mouse.
@@ -67,3 +70,13 @@ Para gerar o executável assinado localmente, use `scripts/build-release-signed.
 ```bash
 cargo build --release
 ```
+
+---
+
+## ☕ Autor & Apoio
+
+Criado e mantido de forma independente por **[João V Perin](https://github.com/joaovperin)**.
+
+Se o AI Quota Tray ajuda no seu dia a dia e você quiser apoiar o desenvolvimento:
+- **Buy Me a Coffee:** https://buymeacoffee.com/joaovperin_dev
+- **Pix (chave aleatória):** `81bed730-e279-4074-bcff-2162ac9391f9`

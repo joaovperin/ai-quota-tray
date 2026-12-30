@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Quota Tray — Monitor leve de quota de IA na bandeja do Windows</title>
+  <meta name="description" content="Monitor ultra-leve em Rust para a bandeja do Windows com ícone dinâmico, notificações nativas, histórico SQLite e gráficos para Google Antigravity, OpenAI Codex e Claude Code.">
+  <meta name="theme-color" content="#0B111A">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AI Quota Tray — Monitor leve de quota de IA na bandeja do Windows">
+  <meta property="og:description" content="Acompanhe suas quotas de Google Antigravity, OpenAI Codex e Claude Code direto na bandeja do Windows com ícone dinâmico, alertas nativos e gráficos.">
+  <meta property="og:url" content="https://joaovperin.github.io/ai-quota-tray/">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skipLink">Ir para o conteúdo principal</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#">
+        <img src="assets/favicon.svg" alt="" width="28" height="28">
+        <span>AI Quota Tray</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#features" data-i18n="navFeatures">Recursos</a>
+        <a href="#providers" data-i18n="navProviders">Provedores</a>
+        <a href="#start" data-i18n="navStart">Como começar</a>
+        <a href="#support" data-i18n="navSupport">Apoie</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="Idioma / Language">
+          <button type="button" class="lang-btn" data-lang="pt" aria-pressed="true">PT</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="btn btn-primary btn-sm" href="https://github.com/joaovperin/ai-quota-tray/releases/latest/download/AI.Quota.Tray.exe" data-i18n="navDownload">Baixar</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span id="release-version">v1.6.0</span>
+            <span aria-hidden="true">•</span>
+            <span data-i18n="heroBadge">Windows 10/11 • Rust • Código Aberto</span>
+          </div>
+
+          <h1 data-i18n="heroTitle">Sua quota de IA sempre visível na bandeja do Windows.</h1>
+          <p class="hero-subtitle" data-i18n="heroSubtitle">
+            Monitor ultra-leve em Rust com ícone dinâmico, notificações nativas, histórico em SQLite e gráficos interativos para Google Antigravity, OpenAI Codex e Claude Code.
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://github.com/joaovperin/ai-quota-tray/releases/latest/download/AI.Quota.Tray.exe">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span data-i18n="heroDownload">Baixar AI.Quota.Tray.exe</span>
+            </a>
+
+            <a class="btn btn-secondary" href="https://github.com/joaovperin/ai-quota-tray" target="_blank" rel="noopener noreferrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>
+              </svg>
+              <span data-i18n="heroGithub">Ver no GitHub</span>
+            </a>
+          </div>
+
+          <div class="hero-meta">
+            <span>✓ <span data-i18n="metaSigned">Executável assinado</span></span>
+            <span>✓ <span data-i18n="metaZeroWeight">Zero peso em segundo plano</span></span>
+            <span>✓ <span data-i18n="metaNoAdmin">Sem necessidade de Admin</span></span>
+          </div>
+        </div>
+
+        <aside class="preview-frame" aria-label="Prévia interativa do painel">
+          <div class="preview-topbar">
+            <div class="preview-title">
+              <img src="assets/favicon.svg" alt="" width="20" height="20">
+              <span data-i18n="previewTitle">AI Quota Tray</span>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Modo de exibição">
+              <button type="button" class="mode-btn" data-mode="remaining" aria-pressed="true" data-i18n="modeRemaining">Restante</button>
+              <button type="button" class="mode-btn" data-mode="used" aria-pressed="false" data-i18n="modeUsed">Em uso</button>
+            </div>
+          </div>
+
+          <div class="quota-list">
+            <div class="quota-card">
+              <div class="quota-card-head">
+                <span>Google Antigravity</span>
+                <span class="quota-tag">agy CLI</span>
+              </div>
+              <div class="quota-row" data-rem="82">
+                <span class="quota-label" data-i18n="win5h">5 horas</span>
+                <div class="quota-bar"><div class="quota-fill fill-green" style="width: 82%"></div></div>
+                <span class="quota-pct">82%</span>
+              </div>
+              <div class="quota-row" data-rem="91">
+                <span class="quota-label" data-i18n="winWeekly">Semanal</span>
+                <div class="quota-bar"><div class="quota-fill fill-green" style="width: 91%"></div></div>
+                <span class="quota-pct">91%</span>
+              </div>
+            </div>
+
+            <div class="quota-card">
+              <div class="quota-card-head">
+                <span>OpenAI Codex</span>
+                <span class="quota-tag">Orca / Local</span>
+              </div>
+              <div class="quota-row" data-rem="42">
+                <span class="quota-label" data-i18n="win5h">5 horas</span>
+                <div class="quota-bar"><div class="quota-fill fill-amber" style="width: 42%"></div></div>
+                <span class="quota-pct">42%</span>
+              </div>
+              <div class="quota-row" data-rem="68">
+                <span class="quota-label" data-i18n="winWeekly">Semanal</span>
+                <div class="quota-bar"><div class="quota-fill fill-green" style="width: 68%"></div></div>
+                <span class="quota-pct">68%</span>
+              </div>
+            </div>
+
+            <div class="quota-card">
+              <div class="quota-card-head">
+                <span>Claude Code</span>
+                <span class="quota-tag">OAuth</span>
+              </div>
+              <div class="quota-row" data-rem="76">
+                <span class="quota-label" data-i18n="win5h">5 horas</span>
+                <div class="quota-bar"><div class="quota-fill fill-green" style="width: 76%"></div></div>
+                <span class="quota-pct">76%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-traybar">
+            <span data-i18n="trayTooltipPrefix">Bandeja do Windows:</span>
+            <span class="tray-pill">
+              <svg width="14" height="14" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                <circle cx="32" cy="32" r="22" stroke="#1E2D40" stroke-width="9"/>
+                <circle cx="32" cy="32" r="22" stroke="#FBBF24" stroke-width="9" stroke-linecap="round" stroke-dasharray="58 138" transform="rotate(-90 32 32)"/>
+              </svg>
+              <span id="tray-status-text">42% restante</span>
+            </span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="featuresKicker">Recursos</div>
+          <h2 data-i18n="featuresTitle">Feito para acompanhar seu uso sem atrapalhar seu fluxo</h2>
+          <p data-i18n="featuresDesc">Tudo que você precisa para evitar surpresas no meio de uma sessão de código — leve, nativo e configurável.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3a9 9 0 0 1 9 9"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f1Title">Ícone dinâmico na bandeja</h3>
+            <p data-i18n="f1Desc">Anel circular proporcional à quota com cor automática de saúde (verde ≥ 60%, amarelo 25–59%, vermelho &lt; 25%) e tooltip instantâneo.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="7" width="20" height="10" rx="5"/>
+                <circle cx="17" cy="12" r="3"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f2Title">Modo Restante ou Em uso</h3>
+            <p data-i18n="f2Desc">Alterne entre 0–100% Restante ou 0–100% Em uso em todo o app: barras do painel, ícone da tray, notificações e gráficos.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f3Title">Zero peso em segundo plano</h3>
+            <p data-i18n="f3Desc">A janela de painel e configurações só é criada quando você clica no ícone e é destruída ao fechar, mantendo o consumo mínimo.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f4Title">Notificações nativas (Toast)</h3>
+            <p data-i18n="f4Desc">Resumo periódico opcional, alertas de limite amarelo e crítico sem spam, além de aviso automático quando a quota renova para 100%.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="20" x2="18" y2="10"/>
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <line x1="6" y1="20" x2="6" y2="14"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f5Title">Histórico SQLite &amp; Gráficos</h3>
+            <p data-i18n="f5Desc">Gravação local em SQLite com gráficos de uso por horário (00h–23h), evolução no tempo com crosshair e mapa de calor semanal 7×24.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <polyline points="9 12 11 14 15 10"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f6Title">Auto-updater assinado</h3>
+            <p data-i18n="f6Desc">Verifica novas releases estáveis no GitHub com validação de SHA-256 e assinatura Authenticode no Windows. Inicia com o Windows sem Admin.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="providers">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="providersKicker">Conectores</div>
+          <h2 data-i18n="providersTitle">Múltiplos provedores de IA em um só lugar</h2>
+          <p data-i18n="providersDesc">Painel recolhível com resumo de 5 horas e semanal por provedor e por conta — sempre pronto para novos conectores.</p>
+        </div>
+
+        <div class="providers-grid">
+          <article class="card">
+            <span class="provider-badge badge-active" data-i18n="p1Badge">Ativo por padrão</span>
+            <h3 data-i18n="p1Title">Google Antigravity</h3>
+            <p data-i18n="p1Desc">Integração direta via comando oficial agy usage --json com leitura automática das janelas de quota.</p>
+          </article>
+
+          <article class="card">
+            <span class="provider-badge badge-active" data-i18n="p2Badge">Ativo por padrão</span>
+            <h3 data-i18n="p2Title">OpenAI Codex &amp; Orca</h3>
+            <p data-i18n="p2Desc">Leitura read-only de ~/.codex/auth.json (sem rotacionar refresh_token) e detecção automática de contas gerenciadas no Orca.</p>
+          </article>
+
+          <article class="card">
+            <span class="provider-badge badge-optin" data-i18n="p3Badge">1 clique para ativar</span>
+            <h3 data-i18n="p3Title">Claude Code (Anthropic)</h3>
+            <p data-i18n="p3Desc">Pronto para uso em modo read-only via credenciais locais do Claude Code, ativável diretamente no painel ou nas Configurações.</p>
+          </article>
+        </div>
+
+        <div class="provider-note" data-i18n-html="providersNote">
+          Arquitetura extensível em Rust: implemente a trait <code>QuotaProvider</code> para adicionar novos provedores (roadmap: Cursor e GitHub Copilot).
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="start">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="startKicker">Comece em segundos</div>
+          <h2 data-i18n="startTitle">Como instalar e usar</h2>
+          <p data-i18n="startDesc">Um único executável portátil para Windows, sem instalador complexo e sem privilégios de administrador.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="card">
+            <div class="step-num">1</div>
+            <h3 data-i18n="s1Title">Baixe o executável</h3>
+            <p data-i18n="s1Desc">Faça o download da última release estável (AI.Quota.Tray.exe) diretamente pelo GitHub Releases.</p>
+          </article>
+
+          <article class="card">
+            <div class="step-num">2</div>
+            <h3 data-i18n="s2Title">Execute na bandeja</h3>
+            <p data-i18n="s2Desc">Abra o aplicativo para ver o anel dinâmico na bandeja do sistema. Clique para abrir o painel ou clique direito para o menu rápido.</p>
+          </article>
+
+          <article class="card">
+            <div class="step-num">3</div>
+            <h3 data-i18n="s3Title">Personalize seus alertas</h3>
+            <p data-i18n="s3Desc">Escolha o modo de exibição, ative provedores, configure notificações e marque “Iniciar com o Windows” se desejar.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="support">
+      <div class="container">
+        <div class="support-card">
+          <div class="support-head">
+            <div class="support-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+                <line x1="6" y1="1" x2="6" y2="4"/>
+                <line x1="10" y1="1" x2="10" y2="4"/>
+                <line x1="14" y1="1" x2="14" y2="4"/>
+              </svg>
+            </div>
+            <div>
+              <h2 data-i18n="supportTitle">Sobre &amp; Apoie o AI Quota Tray</h2>
+              <p>
+                <span data-i18n="supportDescPrefix">Criado e mantido de forma independente por </span><a href="https://github.com/joaovperin" target="_blank" rel="noopener noreferrer">João V Perin</a><span data-i18n="supportDescSuffix">. Se o AI Quota Tray ajuda no seu dia a dia e você quiser apoiar o desenvolvimento contínuo:</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="support-actions">
+            <a class="btn btn-coffee" href="https://buymeacoffee.com/joaovperin_dev" target="_blank" rel="noopener noreferrer">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+              </svg>
+              <span data-i18n="supportCoffee">Buy Me a Coffee</span>
+            </a>
+
+            <button type="button" class="btn btn-pix" id="copy-pix-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span id="copy-pix-label" data-i18n="supportPix">Copiar Pix</span>
+            </button>
+
+            <a class="btn btn-secondary" href="https://github.com/joaovperin/ai-quota-tray/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Releases</a>
+          </div>
+
+          <div class="pix-reveal" id="pix-reveal" hidden>
+            <span data-i18n="pixLabel">Pix (chave aleatória):</span>
+            <code>81bed730-e279-4074-bcff-2162ac9391f9</code>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        © <span id="footer-year">2026</span> AI Quota Tray ·
+        <span data-i18n="footerMadeBy">Feito por</span>
+        <a href="https://github.com/joaovperin" target="_blank" rel="noopener noreferrer">João V Perin</a>
+      </div>
+
+      <div class="footer-right">
+        <a class="coffee-pill" href="https://buymeacoffee.com/joaovperin_dev" target="_blank" rel="noopener noreferrer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+            <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+          </svg>
+          <span>Buy Me a Coffee</span>
+        </a>
+        <a href="https://github.com/joaovperin/ai-quota-tray" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/joaovperin/ai-quota-tray/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Releases</a>
+        <a href="https://github.com/joaovperin/ai-quota-tray/issues" target="_blank" rel="noopener noreferrer" data-i18n="footerIssues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
